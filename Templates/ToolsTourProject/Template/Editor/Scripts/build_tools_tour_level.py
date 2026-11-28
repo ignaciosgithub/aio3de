@@ -9,6 +9,7 @@ import azlmbr.editor as editor
 import azlmbr.entity as entity
 import azlmbr.legacy.general as general
 import azlmbr.math as azmath
+import azlmbr.physics as physics
 import json
 import math
 import os
@@ -464,20 +465,38 @@ def main():
             parent=gameplay["id"]
         )
         set_mesh(wind_box, box_model, box_material)
-    replay_ramp = make_entity("Tour Replay Ramp", (72, 54, 2.0), (12, 4, 1),
-                              ["Mesh", "PhysX Static Rigid Body", "PhysX Primitive Collider"],
-                              parent=gameplay["id"])
+    ramp_center = (72.0, 54.0, 2.0)
+    ramp_angle = math.radians(17.0)
+    replay_ramp = make_entity("Tour Replay Ramp", ramp_center, (12, 4, 1),
+                              ["Mesh"], parent=gameplay["id"])
     set_mesh(replay_ramp, box_model, box_material)
     components.TransformBus(bus.Event, "SetLocalRotation", replay_ramp["id"],
-                            azmath.Vector3(0.0, 0.18, 0.0))
-    for index, x in enumerate((68.0, 72.0, 76.0), 1):
+                            azmath.Vector3(0.0, ramp_angle, 0.0))
+    replay_ramp["components"].append(component(replay_ramp["id"], "PhysX Static Rigid Body"))
+    replay_ramp["components"].append(component(replay_ramp["id"], "PhysX Primitive Collider"))
+    sphere_radius = 0.5
+    ramp_high_end_x = -4.5
+    ramp_top_plus_ball_radius = 0.5 + sphere_radius
+    ball_lane_offsets = (-1.0, 0.0, 1.0)
+    for index, lane_offset in enumerate(ball_lane_offsets, 1):
+        ball_position = (
+            ramp_center[0] + ramp_high_end_x * math.cos(ramp_angle) +
+            ramp_top_plus_ball_radius * math.sin(ramp_angle),
+            ramp_center[1] + lane_offset,
+            ramp_center[2] - ramp_high_end_x * math.sin(ramp_angle) +
+            ramp_top_plus_ball_radius * math.cos(ramp_angle),
+        )
         ball = make_entity(
-            f"Tour Replay Ball {index}", (x, 54, 5.0 + index),
+            f"Tour Replay Ball {index}", ball_position,
             component_names=["Mesh", "PhysX Dynamic Rigid Body", "PhysX Primitive Collider",
                              "Replay Tracker"],
             parent=gameplay["id"]
         )
         set_mesh(ball, sphere_model, sphere_material)
+        set_property(ball["components"][2], ["Shape Configuration|Shape"],
+                     physics.ShapeType_Sphere, required=True)
+        set_property(ball["components"][2], ["Shape Configuration|Sphere|Radius"],
+                     sphere_radius, required=True)
         set_property(ball["components"][3], ["Track name"], f"TourBall{index}")
 
     video_entity = make_entity("Tour Video Screen", (96, 48, 2.0), (8, 0.5, 4.5),
