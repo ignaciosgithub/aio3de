@@ -12,7 +12,6 @@ import azlmbr.math as azmath
 import json
 import math
 import os
-import shutil
 import time
 
 pending_lua_entity_references = []
@@ -246,6 +245,40 @@ def save_level_and_wait_for_file():
     raise RuntimeError(f"Timed out waiting for ToolsTour prefab at {prefab_path}")
 
 
+def wire_video_screen_material():
+    prefab_path = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "Levels", "ToolsTour", "ToolsTour.prefab")
+    )
+    with open(prefab_path, "r", encoding="utf-8") as prefab_file:
+        prefab = json.load(prefab_file)
+
+    video_screen = next(
+        entity_data
+        for entity_data in prefab["Entities"].values()
+        if entity_data.get("Name") == "Tour Video Screen"
+    )
+    components = video_screen["Components"]
+    target_guid = components["EditorVideoTextureComponent"]["Config"]["TargetTexture"]["assetId"]["guid"]
+    material_config = components["EditorMaterialComponent"]["Controller"]["Configuration"]
+    materials = material_config["materials"]
+    assignments = materials.values() if isinstance(materials, dict) else (
+        material["Value"] for material in materials
+    )
+    for assignment in assignments:
+        if "MaterialAsset" in assignment:
+            assignment.setdefault("PropertyOverrides", {})["baseColor.textureMap"] = {
+                "$type": "AssetId",
+                "Value": {"guid": target_guid},
+            }
+            break
+    else:
+        raise RuntimeError("Could not find a material assignment on Tour Video Screen")
+
+    with open(prefab_path, "w", encoding="utf-8") as prefab_file:
+        json.dump(prefab, prefab_file, indent=4)
+        prefab_file.write("\n")
+
+
 def add_primitive(owner, model, material, physics=False):
     set_mesh(owner, model, material)
     if physics:
@@ -323,13 +356,11 @@ def main():
     set_property(sun["components"][0], ["Enable Shadow"], True)
     skybox = asset_id(["lightingpresets/highcontrast/goegap_4k_skyboxcm.exr.streamingimage"])
     diffuse = asset_id(["lightingpresets/highcontrast/goegap_4k_iblglobalcm_ibldiffuse.exr.streamingimage"])
-    specular = asset_id(["lightingpresets/highcontrast/goegap_4k_iblglobalcm_iblspecular.exr.streamingimage"])
     sky = make_entity("Sky", (0, 0, 0), component_names=["HDRi Skybox", "Global Skylight (IBL)"],
                       parent=gameplay["id"])
-    if skybox and diffuse and specular:
+    if skybox and diffuse:
         set_property(sky["components"][0], ["Cubemap Texture", "CubemapAsset"], skybox, required=True)
         set_property(sky["components"][1], ["Diffuse Image", "diffuseImageAsset"], diffuse, required=True)
-        set_property(sky["components"][1], ["Specular Image", "specularImageAsset"], specular, required=True)
 
     player = make_entity("Tour Fly Camera", (96, 96, 2.0),
                          component_names=["Input", "Camera", "World Partition Streaming Source"],
@@ -406,17 +437,11 @@ def main():
     set_mesh(target, sphere_model, sphere_material)
     set_property(bot["components"][2], ["Target entity", "TargetEntity"], target["id"])
 
-    csharp_components = ["Mesh"]
-    if shutil.which("dotnet"):
-        csharp_components.append("C# Script")
-    else:
-        print("dotnet not found; skipping the C# Script component on Tour C# Spinner")
     csharp_spinner = make_entity("Tour C# Spinner", (54, 120, 2.0),
-                                 component_names=csharp_components, parent=gameplay["id"])
+                                 component_names=["Mesh", "C# Script"], parent=gameplay["id"])
     set_mesh(csharp_spinner, box_model, box_material)
-    if len(csharp_components) > 1:
-        set_property(csharp_spinner["components"][1], ["Class name", "ClassName"],
-                     "ToolsTour.TourSpinner")
+    set_property(csharp_spinner["components"][1], ["Class name", "ClassName"],
+                 "ToolsTour.TourSpinner", required=True)
 
     soft_body = make_entity("Tour Soft Body", (48, 96, 7.0), 2.0,
                             ["Mesh", "Soft Body"], parent=gameplay["id"])
@@ -459,14 +484,16 @@ def main():
                                ["Mesh", "Video Texture"], parent=gameplay["id"])
     set_mesh(video_entity, box_model, box_material)
     video_component = video_entity["components"][1]
-    video_asset = asset_id(["Videos/tour.mpg"])
+    video_asset = asset_id(["Videos/tour.mpg.videotexture"])
     target_asset = asset_id(["Assets/ToolsTour/VideoTextureTarget.attimage"])
-    if video_asset is not None:
-        set_property(video_component, ["Video"], video_asset)
-    if target_asset is not None:
-        set_property(video_component, ["Target texture", "TargetTexture"], target_asset)
-    set_property(video_component, ["Play on start"], True)
-    set_property(video_component, ["Loop"], True)
+    if video_asset is None:
+        raise RuntimeError("Could not resolve VideoAsset product Videos/tour.mpg.videotexture")
+    if target_asset is None:
+        raise RuntimeError("Could not resolve Assets/ToolsTour/VideoTextureTarget.attimage")
+    set_property(video_component, ["Video"], video_asset, required=True)
+    set_property(video_component, ["Target texture", "TargetTexture"], target_asset, required=True)
+    set_property(video_component, ["Play on start"], True, required=True)
+    set_property(video_component, ["Loop"], True, required=True)
 
     prop_index = 0
     for x in (160, 224, 288):
@@ -478,6 +505,7 @@ def main():
 
     save_level_and_wait_for_file()
     postprocess_lua_entity_references()
+    wire_video_screen_material()
     print(f"Generated Tools Tour: {len(stations)} station roots")
 
 

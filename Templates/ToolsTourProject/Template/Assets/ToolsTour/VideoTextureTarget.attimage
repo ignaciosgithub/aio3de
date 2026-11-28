@@ -10,8 +10,8 @@
                 "Color"
             ],
             "Size": {
-                "Width": 512,
-                "Height": 512
+                "Width": 320,
+                "Height": 240
             },
             "Format": 19 //AZ::RHI::Format::R8G8B8A8_UNORM
         },

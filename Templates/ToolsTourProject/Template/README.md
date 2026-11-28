@@ -1,7 +1,7 @@
 # Tools Tour
 
-Create a project from **Tools Tour**, configure and build it, open the project
-in the Editor, open `Levels/ToolsTour/ToolsTour`, then press **Ctrl+G**. Fly
+In Project Manager, choose **New Project → Tools Tour → Create → Build → Open**.
+Open `Levels/ToolsTour/ToolsTour` in the Editor, then press **Ctrl+G**. Fly
 between the stations to see the included samples.
 
 ```sh
@@ -67,24 +67,24 @@ fixed-seed examples of a steering mapping.
    PyTorch/ONNX libraries using the panel's install action.
 2. Load `AIModels/tour_steering.model.json` and
    `AIModels/tour_steering.jsonl`.
-3. Start training and inspect the live loss value.
+3. Start training and inspect the live loss value. Training writes
+   `AIModels/tour_steering.weights.json` beside the model spec.
 4. Export the finished model to ONNX.
 
 ### 04 — Neural Bots
 
 The **Bot Agent** component drives a bot with either an imported policy or its
-built-in heuristic. This sample leaves **Model file** empty so it works without
-training. Its target is the nearby dummy.
+built-in heuristic. Its target is the nearby dummy.
 
 1. Select **Tour Neural Bot** and inspect **Add Component → AI → Bot Agent**.
-2. Leave **Model file** empty and press **Ctrl+G** to see the built-in
-   chase/strafe/shoot behavior.
-3. To try a trained policy, train station 03's model with eight scalar inputs
-   and five scalar outputs, export its `.weights.json`, then set **Model file**
-   to that project-relative path.
-4. Keep the input order as target-local direction XYZ, distance/50, line of
-   sight, own-speed/10, cosine-to-target, and time-since-seen/2. The output
-   order is local strafe, local forward, turn, shoot, and reserved jump.
+2. Train the model in station 03; training writes
+   `AIModels/tour_steering.weights.json`.
+3. Set **Model file** to `AIModels/tour_steering.weights.json`.
+4. Press **Ctrl+G** to run the bot with the trained policy.
+
+Input order: target-local XYZ, distance/50, line of sight, own speed/10, facing
+cosine, time since seen/2. Outputs: local strafe, local forward, turn, shoot,
+jump (zero in this dataset; the current Bot Agent ignores this fifth action).
 
 ### 05 — World Partition
 
@@ -107,12 +107,13 @@ size. The fly camera is a streaming source; nine far-side props occupy cells
 `Scripts/ToolsTour/TourSpinner.cs` is a .NET 8 script that spins and bobs an
 entity. The gem requires the .NET 8 SDK (`dotnet`) to compile managed scripts.
 
-1. When generated with .NET 8 available, **Tour C# Spinner** has a C# Script
-   component set to `ToolsTour.TourSpinner`.
-2. If `dotnet` was unavailable during generation, install .NET 8, add a C#
-   Script component to that entity, and set its class name to
+1. **Tour C# Spinner** has a C# Script component set to
    `ToolsTour.TourSpinner`.
-3. Run `csharp_rebuild` from the Editor console, then press **Ctrl+G**.
+2. Install the .NET 8 SDK (`dotnet`) to compile and run the spinner. Without it,
+   each component activation logs one compile error and the spinner does not
+   move.
+3. With .NET 8 installed, run `csharp_rebuild` from the Editor console, then
+   press **Ctrl+G**.
 
 ### 07 — Soft Body
 
@@ -159,9 +160,9 @@ replay_stop_playback
 
 ### 10 — Video Texture
 
-The station contains a Video Texture component, the gem's attachment-image
-target, and a short MPEG-1 clip. This decoder accepts MPEG-1 `.mpg`/`.mpeg`
-video, not arbitrary MP4 files.
+The station is prewired with a Video Texture component, the gem's
+attachment-image target, and a screen material that samples that target. This
+decoder accepts MPEG-1 `.mpg`/`.mpeg` video, not arbitrary MP4 files.
 
 The checked-in clip was generated with:
 
@@ -170,11 +171,11 @@ ffmpeg -f lavfi -i testsrc2=size=320x240:rate=24 -t 3 -an \
   -c:v mpeg1video -q:v 8 -y Videos/tour.mpg
 ```
 
-1. Select **Tour Video Screen** and inspect **Video Texture**.
-2. Set **Video** to `Videos/tour.mpg` and **Target texture** to
+1. Select **Tour Video Screen** and inspect the preassigned **Video** and
+   **Target texture** properties.
+2. Inspect its material and confirm **Base Color > Texture** uses
    `Assets/ToolsTour/VideoTextureTarget.attimage`.
-3. Assign that same target texture to the screen material.
-4. Press **Ctrl+G**; playback starts automatically and loops.
+3. Press **Ctrl+G**; playback starts automatically and loops.
 
 ### 11 — Scene View / F10 eject
 
