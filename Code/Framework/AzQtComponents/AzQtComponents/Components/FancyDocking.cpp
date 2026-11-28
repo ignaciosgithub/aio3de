@@ -185,13 +185,14 @@ namespace AzQtComponents
         mainWindow->installEventFilter(this);
 
         dockWidget->setWidget(mainWindow);
-        dockWidget->show();
+        dockWidget->installEventFilter(this);
         QRect adjustedGeometry = geometry;
         AzQtComponents::EnsureGeometryWithinScreenTop(adjustedGeometry);
         if (!adjustedGeometry.isNull())
         {
             dockWidget->setGeometry(adjustedGeometry);
         }
+        dockWidget->show();
 
         return mainWindow;
     }
@@ -3550,8 +3551,6 @@ namespace AzQtComponents
             QApplication::restoreOverrideCursor();
         }
 
-        m_ghostWidget->hide();
-
         // Release the mouse and keyboard from our main window since we grab them when we start dragging
         m_mainWindow->releaseMouse();
         m_mainWindow->releaseKeyboard();
@@ -3591,6 +3590,8 @@ namespace AzQtComponents
                 }
             }
         }
+
+        m_ghostWidget->hide();
 
         // If we were dragging from a tab widget, make sure to reset its drag state
         if (m_state.tabWidget)
