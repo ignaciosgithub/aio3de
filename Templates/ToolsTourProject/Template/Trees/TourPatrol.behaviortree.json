@@ -13,6 +13,7 @@
             {
                 "type": "Sequence",
                 "name": "Chase camera",
+                "reactive": true,
                 "children": [
                     { "type": "CheckBlackboard", "key": "alert", "op": "IsTrue" },
                     { "type": "MoveTo", "targetKey": "target", "acceptanceRadius": 2.0, "speed": 4.0 }
