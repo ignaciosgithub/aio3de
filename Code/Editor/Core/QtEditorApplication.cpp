@@ -314,7 +314,7 @@ namespace Editor
 
     void EditorQtApplication::maybeProcessIdle()
     {
-        if (!m_isMovingOrResizing)
+        if (!m_isMovingOrResizing && !m_isDockDragging)
         {
             if (auto winapp = CCryEditApp::instance())
             {
@@ -403,6 +403,11 @@ namespace Editor
         m_isMovingOrResizing = isMovingOrResizing;
     }
 
+    void EditorQtApplication::setIsDockDragging(bool isDockDragging)
+    {
+        m_isDockDragging = isDockDragging;
+    }
+
     bool EditorQtApplication::isMovingOrResizing() const
     {
         return m_isMovingOrResizing;
@@ -485,4 +490,3 @@ namespace Editor
         return QApplication::eventFilter(object, event);
     }
 } // end namespace Editor
-

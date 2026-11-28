@@ -671,6 +671,9 @@ void QtViewPaneManager::SetMainWindow(AzQtComponents::DockMainWindow* mainWindow
     m_mainWindow = mainWindow;
     m_settings = settings;
     m_advancedDockManager = new AzQtComponents::FancyDocking(mainWindow);
+    QObject::connect(
+        m_advancedDockManager, SIGNAL(dragStateChanged(bool)),
+        qApp, SLOT(setIsDockDragging(bool)));
 
     m_defaultMainWindowState = mainWindow->saveState();
     m_loadedMainWindowState = lastMainWindowState;
@@ -1701,4 +1704,3 @@ bool QtViewPaneManager::IsPaneRegistered(const QString& name) const
 
     return it != m_registeredPanes.end();
 }
-

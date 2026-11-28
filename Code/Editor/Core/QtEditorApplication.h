@@ -91,6 +91,7 @@ namespace Editor
     public Q_SLOTS:
 
         void setIsMovingOrResizing(bool isMovingOrResizing);
+        void setIsDockDragging(bool isDockDragging);
 
     signals:
         void skinChanged();
@@ -124,5 +125,6 @@ namespace Editor
 
         bool m_activatedLocalUserSettings = false;
         bool m_applicationActive = false;
+        bool m_isDockDragging = false;
     };
 } // namespace editor

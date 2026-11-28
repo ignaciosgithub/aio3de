@@ -85,8 +85,13 @@ namespace AzQtComponents
         void enableAutoSaveLayout(QDockWidget* dock);
 
         bool IsDockWidgetBeingDragged(QDockWidget* dock);
+        bool IsDragging() const;
 
         DockTabWidget* createTabWidget(QMainWindow* mainWindow, QDockWidget* widgetToReplace, QString name = QString());
+
+    Q_SIGNALS:
+        void dragStateChanged(bool dragging);
+
     protected:
         bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -260,4 +265,3 @@ namespace AzQtComponents
 } // namespace AzQtComponents
 
 Q_DECLARE_METATYPE(AzQtComponents::FancyDocking::TabContainerType);
-

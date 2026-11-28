@@ -7,15 +7,52 @@
  */
 
 #include <AzTest/AzTest.h>
+#include <AzQtComponents/Components/DockMainWindow.h>
+#include <AzQtComponents/Components/FancyDocking.h>
+#include <AzQtComponents/Components/StyledDockWidget.h>
 #include <AzQtComponents/Components/WindowDecorationWrapper.h>
 
 #include <AzCore/UnitTest/TestTypes.h>
 #include <AzCore/std/smart_ptr/make_shared.h>
 
 #include <QApplication>
+#include <QDockWidget>
+#include <QEvent>
+#include <QMainWindow>
+#include <QMouseEvent>
 
 namespace AzQtComponents
 {
+    class FloatingDockGeometryEventFilter
+        : public QObject
+    {
+    public:
+        bool eventFilter(QObject* watched, QEvent* event) override
+        {
+            auto dockWidget = qobject_cast<QDockWidget*>(watched);
+            if (!dockWidget || !dockWidget->objectName().startsWith(QStringLiteral("_fancydocking_")))
+            {
+                return false;
+            }
+
+            if (event->type() == QEvent::Show && !m_firstShowSeen)
+            {
+                m_firstShowSeen = true;
+                m_geometryAtFirstShow = dockWidget->geometry();
+            }
+            else if (event->type() == QEvent::Move && m_firstShowSeen)
+            {
+                m_movedAfterFirstShow = true;
+            }
+
+            return false;
+        }
+
+        bool m_firstShowSeen = false;
+        bool m_movedAfterFirstShow = false;
+        QRect m_geometryAtFirstShow;
+    };
+
     class WindowDecorationWrapperTests
         : public ::UnitTest::LeakDetectionFixture
     {
@@ -56,6 +93,47 @@ namespace AzQtComponents
         QSize guestSize = m_guest->size();
         EXPECT_TRUE(guestSize.width() >= minimumSize.width());
         EXPECT_TRUE(guestSize.height() >= minimumSize.height());
+    }
+
+    TEST_F(WindowDecorationWrapperTests, FancyDocking_SetsFloatingGeometryAndIgnoresClickWithoutDrag)
+    {
+        DockMainWindow mainWindow;
+        FancyDocking fancyDocking(&mainWindow);
+        auto dockWidget = new StyledDockWidget(QStringLiteral("Dock"), &mainWindow);
+        dockWidget->setWidget(new QWidget(dockWidget));
+        mainWindow.addDockWidget(Qt::LeftDockWidgetArea, dockWidget);
+        mainWindow.resize(500, 400);
+        mainWindow.show();
+        dockWidget->show();
+        QApplication::processEvents();
+
+        int dragStateChangeCount = 0;
+        QObject::connect(&fancyDocking, &FancyDocking::dragStateChanged, &fancyDocking,
+            [&dragStateChangeCount](bool) { ++dragStateChangeCount; });
+        const QPoint pressPosition = dockWidget->titleBarWidget()->geometry().center();
+        const QPoint globalPressPosition = dockWidget->mapToGlobal(pressPosition);
+        QMouseEvent pressEvent(
+            QEvent::MouseButtonPress, QPointF(pressPosition), QPointF(globalPressPosition),
+            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(dockWidget, &pressEvent);
+        QMouseEvent releaseEvent(
+            QEvent::MouseButtonRelease, QPointF(pressPosition), QPointF(globalPressPosition),
+            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(dockWidget, &releaseEvent);
+        QApplication::processEvents();
+        EXPECT_EQ(dragStateChangeCount, 0);
+        EXPECT_FALSE(fancyDocking.IsDragging());
+
+        const QRect expectedGeometry(100, 100, 300, 200);
+        FloatingDockGeometryEventFilter eventFilter;
+        qApp->installEventFilter(&eventFilter);
+        fancyDocking.makeDockWidgetFloating(dockWidget, expectedGeometry);
+        QApplication::processEvents();
+        qApp->removeEventFilter(&eventFilter);
+
+        EXPECT_TRUE(eventFilter.m_firstShowSeen);
+        EXPECT_EQ(expectedGeometry, eventFilter.m_geometryAtFirstShow);
+        EXPECT_FALSE(eventFilter.m_movedAfterFirstShow);
     }
 
 } // namespace AzQtComponents

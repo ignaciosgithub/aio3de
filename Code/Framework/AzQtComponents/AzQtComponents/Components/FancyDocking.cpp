@@ -185,13 +185,13 @@ namespace AzQtComponents
         mainWindow->installEventFilter(this);
 
         dockWidget->setWidget(mainWindow);
-        dockWidget->show();
         QRect adjustedGeometry = geometry;
         AzQtComponents::EnsureGeometryWithinScreenTop(adjustedGeometry);
         if (!adjustedGeometry.isNull())
         {
             dockWidget->setGeometry(adjustedGeometry);
         }
+        dockWidget->show();
 
         return mainWindow;
     }
@@ -1544,6 +1544,7 @@ namespace AzQtComponents
             }
 
             m_dropZoneState.setDragging(true);
+            Q_EMIT dragStateChanged(true);
         }
 
         if (m_dropZoneState.dragging())
@@ -2350,6 +2351,11 @@ namespace AzQtComponents
     bool FancyDocking::IsDockWidgetBeingDragged(QDockWidget* dock)
     {
         return m_state.draggedDockWidget == dock;
+    }
+
+    bool FancyDocking::IsDragging() const
+    {
+        return m_dropZoneState.dragging();
     }
 
     /**
@@ -3550,8 +3556,6 @@ namespace AzQtComponents
             QApplication::restoreOverrideCursor();
         }
 
-        m_ghostWidget->hide();
-
         // Release the mouse and keyboard from our main window since we grab them when we start dragging
         m_mainWindow->releaseMouse();
         m_mainWindow->releaseKeyboard();
@@ -3592,6 +3596,8 @@ namespace AzQtComponents
             }
         }
 
+        m_ghostWidget->hide();
+
         // If we were dragging from a tab widget, make sure to reset its drag state
         if (m_state.tabWidget)
         {
@@ -3599,7 +3605,11 @@ namespace AzQtComponents
         }
 
         m_state.dock = nullptr;
-        m_dropZoneState.setDragging(false);
+        if (m_dropZoneState.dragging())
+        {
+            m_dropZoneState.setDragging(false);
+            Q_EMIT dragStateChanged(false);
+        }
         m_state.tabWidget = nullptr;
         m_state.setPlaceholder(QRect(), nullptr);
         m_state.floatingDockContainer = nullptr;
