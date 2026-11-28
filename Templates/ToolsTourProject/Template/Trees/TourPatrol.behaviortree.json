@@ -1,0 +1,44 @@
+{
+    "version": 1,
+    "blackboard": {
+        "alert": { "type": "bool", "value": false },
+        "target": { "type": "entity" },
+        "patrolPoint": { "type": "vector3", "value": [140, 96, 0] }
+    },
+    "root": {
+        "type": "Selector",
+        "name": "Tour Patrol",
+        "reactive": true,
+        "children": [
+            {
+                "type": "Sequence",
+                "name": "Chase camera",
+                "children": [
+                    { "type": "CheckBlackboard", "key": "alert", "op": "IsTrue" },
+                    { "type": "MoveTo", "targetKey": "target", "acceptanceRadius": 2.0, "speed": 4.0 }
+                ]
+            },
+            {
+                "type": "Repeat",
+                "count": -1,
+                "children": [
+                    {
+                        "type": "Sequence",
+                        "name": "Patrol triangle",
+                        "children": [
+                            { "type": "SetBlackboard", "key": "patrolPoint", "valueType": "vector3", "value": "140,96,0" },
+                            { "type": "MoveTo", "targetKey": "patrolPoint", "speed": 2.5 },
+                            { "type": "Wait", "seconds": 1.0 },
+                            { "type": "SetBlackboard", "key": "patrolPoint", "valueType": "vector3", "value": "144,101,0" },
+                            { "type": "MoveTo", "targetKey": "patrolPoint", "speed": 2.5 },
+                            { "type": "Wait", "seconds": 1.0 },
+                            { "type": "SetBlackboard", "key": "patrolPoint", "valueType": "vector3", "value": "148,96,0" },
+                            { "type": "MoveTo", "targetKey": "patrolPoint", "speed": 2.5 },
+                            { "type": "Wait", "seconds": 1.0 }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+}
