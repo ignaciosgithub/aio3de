@@ -155,12 +155,8 @@
             "isTemplated": false
         },
         {
-            "file": "Levels/Arena/Arena.prefab",
-            "isTemplated": true
-        },
-        {
-            "file": "Editor/Scripts/build_arena_level.py",
-            "isTemplated": true
+            "file": "Levels/ToolsTour/ToolsTour.prefab",
+            "isTemplated": false
         },
         {
             "file": "Platform/Android/android_project.cmake",
@@ -436,7 +432,7 @@
             "isExecutable": true
         },
         {
-            "file": "AssetBundling/SeedLists/Arena.seed",
+            "file": "AssetBundling/SeedLists/ToolsTour.seed",
             "isTemplated": false
         },
         {
@@ -476,10 +472,6 @@
             "isTemplated": false
         },
         {
-            "file": "Assets/ToolsTour/tour.mpg",
-            "isTemplated": false
-        },
-        {
             "file": "Editor/Scripts/build_tools_tour_level.py",
             "isTemplated": false
         },
@@ -509,6 +501,14 @@
         },
         {
             "file": "Trees/TourPatrol.behaviortree.json",
+            "isTemplated": false
+        },
+        {
+            "file": "Editor/Scripts/make_tour_dataset.py",
+            "isTemplated": false
+        },
+        {
+            "file": "Videos/tour.mpg",
             "isTemplated": false
         }
     ],
@@ -580,7 +580,7 @@
             "dir": "Levels/DefaultLevel"
         },
         {
-            "dir": "Levels/Arena"
+            "dir": "Levels/ToolsTour"
         },
         {
             "dir": "Platform"
@@ -674,6 +674,9 @@
         },
         {
             "dir": "Trees"
+        },
+        {
+            "dir": "Videos"
         }
     ]
 }

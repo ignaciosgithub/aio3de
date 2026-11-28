@@ -8,9 +8,11 @@ import azlmbr.components as components
 import azlmbr.editor as editor
 import azlmbr.entity as entity
 import azlmbr.legacy.general as general
-import azlmbr.math as math
+import azlmbr.math as azmath
 import json
+import math
 import os
+import shutil
 import time
 
 pending_lua_entity_references = []
@@ -69,7 +71,7 @@ def wait_for_script_properties(component_id, script_path, names):
 def asset_id(paths):
     for path in paths:
         result = asset.AssetCatalogRequestBus(
-            bus.Broadcast, "GetAssetIdByPath", path, math.Uuid(), False
+            bus.Broadcast, "GetAssetIdByPath", path, azmath.Uuid(), False
         )
         if result.is_valid():
             return result
@@ -86,12 +88,11 @@ def make_entity(name, position, scale=1.0, component_names=(), parent=None):
     editor.EditorEntityAPIBus(bus.Event, "SetName", entity_id, name)
     components.TransformBus(
         bus.Event, "SetLocalTranslation", entity_id,
-        math.Vector3(float(position[0]), float(position[1]), float(position[2]))
+        azmath.Vector3(float(position[0]), float(position[1]), float(position[2]))
     )
     if isinstance(scale, (list, tuple)):
-        components.TransformBus(
-            bus.Event, "SetLocalScale", entity_id,
-            math.Vector3(float(scale[0]), float(scale[1]), float(scale[2]))
+        editor.AddNonUniformScaleComponent(
+            entity_id, azmath.Vector3(float(scale[0]), float(scale[1]), float(scale[2]))
         )
     else:
         components.TransformBus(bus.Event, "SetLocalUniformScale", entity_id, float(scale))
@@ -186,8 +187,6 @@ def postprocess_lua_entity_references():
             if "Parent Entity" not in component_data:
                 raise RuntimeError(f"{entity_name} has no serialized Transform parent")
             if not component_data["Parent Entity"]:
-                if entity_name not in ("ToolsTour Geometry", "ToolsTour Gameplay"):
-                    raise RuntimeError(f"{entity_name} has an empty Transform parent")
                 component_data["Parent Entity"] = container_id
     for record in script_component_records:
         owner = entities_by_name.get(record["entity_name"])
@@ -257,16 +256,22 @@ def add_primitive(owner, model, material, physics=False):
 def main():
     global default_parent_entity_id, level_root_entity_id
     general.idle_enable(True)
-    if not general.create_level_no_prompt("DefaultLevel", "ToolsTour", 1024, 1, 4096, False):
-        raise RuntimeError("Could not create ToolsTour level")
+    create_result = general.create_level_no_prompt("DefaultLevel", "ToolsTour", 1024, 1, 4096, False)
+    if create_result == 1:
+        raise RuntimeError(
+            "ToolsTour already exists; delete Levels/ToolsTour (including _savebackup) before regeneration"
+        )
+    if create_result != 0:
+        raise RuntimeError(f"Could not create ToolsTour level: {create_result}")
     if not general.open_level_no_prompt("ToolsTour"):
         raise RuntimeError("Could not open ToolsTour")
+    general.idle_wait_frames(60)
     level_root_entity_id = editor.ToolsApplicationRequestBus(bus.Broadcast, "GetCurrentLevelEntityId")
     if not level_root_entity_id.IsValid():
         raise RuntimeError("Could not get the ToolsTour level root entity")
 
     geometry = make_entity("ToolsTour Geometry", (0, 0, 0), parent=level_root_entity_id)
-    gameplay = make_entity("ToolsTour Gameplay", (0, 0, 0), parent=level_root_entity_id)
+    gameplay = make_entity("Tour World Partition", (0, 0, 0), parent=level_root_entity_id)
     default_parent_entity_id = geometry["id"]
 
     box_model = "objects/_primitives/_box_1x1.fbx.azmodel"
@@ -280,7 +285,7 @@ def main():
         "objects/_primitives/_sphere_1x1_middlegrey.material",
     ]
 
-    floor = make_entity("Tour Floor", (96, 96, -1), (340, 340, 2),
+    floor = make_entity("Tour Floor", (160, 160, -1), (500, 500, 2),
                         ["Mesh", "PhysX Static Rigid Body", "PhysX Primitive Collider"])
     set_mesh(floor, box_model, box_material)
 
@@ -309,10 +314,12 @@ def main():
     set_property(world_partition, ["Cell size"], 64.0)
     set_property(world_partition, ["Load radius"], 128.0)
     set_property(world_partition, ["Unload radius"], 160.0)
+    world_partition_policy = component(geometry["id"], "World Partition Policy")
+    set_property(world_partition_policy, ["Policy"], 1, required=True)
     sun = make_entity("Sun", (0, 0, 0), component_names=["Directional Light"],
                       parent=gameplay["id"])
     components.TransformBus(bus.Event, "SetLocalRotation", sun["id"],
-                            math.Vector3(-0.8726646, 0.0, 0.5235988))
+                            azmath.Vector3(-0.8726646, 0.0, 0.5235988))
     set_property(sun["components"][0], ["Enable Shadow"], True)
     skybox = asset_id(["lightingpresets/highcontrast/goegap_4k_skyboxcm.exr.streamingimage"])
     diffuse = asset_id(["lightingpresets/highcontrast/goegap_4k_iblglobalcm_ibldiffuse.exr.streamingimage"])
@@ -337,7 +344,7 @@ def main():
     nav_volume = make_entity("Tour Voxel Nav Volume", (96, 96, 5),
                              component_names=["Voxel Nav Volume"], parent=gameplay["id"])
     set_property(nav_volume["components"][0], ["Size", "Settings|Size", "Settings|m_size"],
-                 math.Vector3(110.0, 110.0, 20.0), required=True)
+                 azmath.Vector3(110.0, 110.0, 20.0), required=True)
     set_property(nav_volume["components"][0],
                  ["Voxel Size", "Settings|Voxel size", "Settings|m_voxelSize"], 0.5, required=True)
     set_property(nav_volume["components"][0], ["Debug draw"], 3)
@@ -357,13 +364,31 @@ def main():
     guard = make_entity("Tour Guard", (144, 96, 1.0),
                         component_names=["Mesh", "Behavior Tree"], parent=gameplay["id"])
     set_mesh(guard, box_model, box_material)
-    set_property(guard["components"][1], ["Tree file", "TreeFile"],
-                 "Trees/TourPatrol.behaviortree.json", required=True)
+    tree_asset = asset_id(["Trees/TourPatrol.behaviortree.json"])
+    if tree_asset is None:
+        raise RuntimeError("Could not resolve Trees/TourPatrol.behaviortree.json")
+    set_property(guard["components"][1], ["Tree file", "TreeFile", "Tree asset"],
+                 "Trees/TourPatrol.behaviortree.json",
+                 required=True)
     senses = add_lua(guard, "TourGuardSenses.lua", ["CameraEntity", "SightRange"])
     set_lua_entity_reference(senses, "CameraEntity", player)
 
-    waypoint_a = make_entity("VoxelNav Waypoint A", (134, 116, 1.0), parent=gameplay["id"])
-    waypoint_b = make_entity("VoxelNav Waypoint B", (142, 124, 1.0), parent=gameplay["id"])
+    waypoint_a_position = (134, 116, 1.0)
+    waypoint_b_position = (142, 124, 1.0)
+    waypoint_a = make_entity("VoxelNav Waypoint A", waypoint_a_position, 0.3, ["Mesh"],
+                             parent=gameplay["id"])
+    waypoint_b = make_entity("VoxelNav Waypoint B", waypoint_b_position, 0.3, ["Mesh"],
+                             parent=gameplay["id"])
+    set_mesh(waypoint_a, sphere_model, sphere_material)
+    set_mesh(waypoint_b, sphere_model, sphere_material)
+    components.TransformBus(bus.Event, "SetLocalTranslation", waypoint_a["id"],
+                            azmath.Vector3(float(waypoint_a_position[0]),
+                                           float(waypoint_a_position[1]),
+                                           float(waypoint_a_position[2])))
+    components.TransformBus(bus.Event, "SetLocalTranslation", waypoint_b["id"],
+                            azmath.Vector3(float(waypoint_b_position[0]),
+                                           float(waypoint_b_position[1]),
+                                           float(waypoint_b_position[2])))
     for index, position in enumerate([(138, 120, 1.0), (140, 122, 1.0)], 1):
         agent = make_entity(f"VoxelNav Agent {index}", position, 1.5, ["Mesh"], parent=gameplay["id"])
         set_mesh(agent, sphere_model, sphere_material)
@@ -381,26 +406,45 @@ def main():
     set_mesh(target, sphere_model, sphere_material)
     set_property(bot["components"][2], ["Target entity", "TargetEntity"], target["id"])
 
+    csharp_components = ["Mesh"]
+    if shutil.which("dotnet"):
+        csharp_components.append("C# Script")
+    else:
+        print("dotnet not found; skipping the C# Script component on Tour C# Spinner")
     csharp_spinner = make_entity("Tour C# Spinner", (54, 120, 2.0),
-                                 component_names=["Mesh", "C# Script"], parent=gameplay["id"])
+                                 component_names=csharp_components, parent=gameplay["id"])
     set_mesh(csharp_spinner, box_model, box_material)
-    set_property(csharp_spinner["components"][1], ["Class name", "ClassName"],
-                 "ToolsTour.TourSpinner")
+    if len(csharp_components) > 1:
+        set_property(csharp_spinner["components"][1], ["Class name", "ClassName"],
+                     "ToolsTour.TourSpinner")
 
     soft_body = make_entity("Tour Soft Body", (48, 96, 7.0), 2.0,
                             ["Mesh", "Soft Body"], parent=gameplay["id"])
     set_mesh(soft_body, sphere_model, sphere_material)
 
     fluid = make_entity("Tour Fluid Pool", (54, 72, 1.0),
-                        ["Mesh", "Fluid Volume"], parent=gameplay["id"])
+                        component_names=["Mesh", "Fluid Volume"], parent=gameplay["id"])
     set_mesh(fluid, box_model, box_material)
+    set_property(fluid["components"][1], ["Affected by wind"], True)
+    set_property(fluid["components"][1], ["Parallel solve"], False, required=True)
+    set_property(fluid["components"][1], ["Spawn half extents"], azmath.Vector3(3.0, 3.0, 2.0))
+    set_property(fluid["components"][1], ["Container half extents"], azmath.Vector3(4.0, 4.0, 3.0))
     wind = make_entity("Tour Wind", (54, 72, 4.0), component_names=["Wind"], parent=gameplay["id"])
+    set_property(wind["components"][0], ["Direction"], azmath.Vector3(1.0, 0.0, 0.0))
+    set_property(wind["components"][0], ["Speed"], 8.0)
+    for index, position in enumerate(((51, 72, 5), (54, 72, 6), (57, 72, 7)), 1):
+        wind_box = make_entity(
+            f"Tour Wind Box {index}", position, 0.6,
+            ["Mesh", "PhysX Dynamic Rigid Body", "PhysX Primitive Collider"],
+            parent=gameplay["id"]
+        )
+        set_mesh(wind_box, box_model, box_material)
     replay_ramp = make_entity("Tour Replay Ramp", (72, 54, 2.0), (12, 4, 1),
                               ["Mesh", "PhysX Static Rigid Body", "PhysX Primitive Collider"],
                               parent=gameplay["id"])
     set_mesh(replay_ramp, box_model, box_material)
     components.TransformBus(bus.Event, "SetLocalRotation", replay_ramp["id"],
-                            math.Vector3(0.0, 0.18, 0.0))
+                            azmath.Vector3(0.0, 0.18, 0.0))
     for index, x in enumerate((68.0, 72.0, 76.0), 1):
         ball = make_entity(
             f"Tour Replay Ball {index}", (x, 54, 5.0 + index),
@@ -415,7 +459,7 @@ def main():
                                ["Mesh", "Video Texture"], parent=gameplay["id"])
     set_mesh(video_entity, box_model, box_material)
     video_component = video_entity["components"][1]
-    video_asset = asset_id(["Assets/ToolsTour/tour.mpg"])
+    video_asset = asset_id(["Videos/tour.mpg"])
     target_asset = asset_id(["Assets/ToolsTour/VideoTextureTarget.attimage"])
     if video_asset is not None:
         set_property(video_component, ["Video"], video_asset)
@@ -424,11 +468,13 @@ def main():
     set_property(video_component, ["Play on start"], True)
     set_property(video_component, ["Loop"], True)
 
-    for index, offset in enumerate(((-16, 0, 1), (-8, 6, 1), (0, 0, 1), (8, 6, 1), (16, 0, 1)), 1):
-        prop = make_entity(f"World Partition Prop {index}",
-                           (144 + offset[0], 144 + offset[1], offset[2]), 2.0,
-                           ["Mesh"], parent=geometry["id"])
-        set_mesh(prop, box_model, box_material)
+    prop_index = 0
+    for x in (160, 224, 288):
+        for y in (160, 224, 288):
+            prop_index += 1
+            prop = make_entity(f"World Partition Prop {prop_index}", (x, y, 1), 2.0,
+                               ["Mesh"], parent=level_root_entity_id)
+            set_mesh(prop, box_model, box_material)
 
     save_level_and_wait_for_file()
     postprocess_lua_entity_references()

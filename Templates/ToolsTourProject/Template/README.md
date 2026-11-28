@@ -25,6 +25,9 @@ and small samples for the built-in tools. Regenerate the level from the Editor:
 Editor --project-path <project> --runpython Editor/Scripts/build_tools_tour_level.py
 ```
 
+Regenerate the deterministic AI dataset with
+`python Editor/Scripts/make_tour_dataset.py`.
+
 ## Stations
 
 ### 01 — Behavior Tree
@@ -86,16 +89,16 @@ training. Its target is the nearby dummy.
 ### 05 — World Partition
 
 The sample uses a 3×3 World Partition grid with the gem's default **64 m** cell
-size. The fly camera is a streaming source; the far-side props are placed away
-from the starting point.
+size. The fly camera is a streaming source; nine far-side props occupy cells
+2–4 on both grid axes, northeast of the tour.
 
 1. Select **Tour World Partition** and inspect **Add Component → World →
    World Partition** and its generated cells.
 2. Select **Tour Fly Camera** and confirm **World Partition Streaming Source**.
 3. Press **Ctrl+G**, open the console, and run `wp_stats` to print loaded-cell
    and spawned-entity counts.
-4. Fly toward the far props, then return to the starting cells. `wp_enabled 0`
-   disables streaming; `wp_enabled 1` enables it again.
+4. Fly northeast toward the props to load their cells, then return to watch
+   those cells unload. `wp_enabled 0` disables streaming; `wp_enabled 1` enables it again.
 5. The gem has a stats command and enable cvar, but no dedicated viewport
    overlay; inspect the generated cell data in the Editor.
 
@@ -104,12 +107,12 @@ from the starting point.
 `Scripts/ToolsTour/TourSpinner.cs` is a .NET 8 script that spins and bobs an
 entity. The gem requires the .NET 8 SDK (`dotnet`) to compile managed scripts.
 
-1. Select **Tour C# Spinner** and inspect **C# Script**; the class is
+1. When generated with .NET 8 available, **Tour C# Spinner** has a C# Script
+   component set to `ToolsTour.TourSpinner`.
+2. If `dotnet` was unavailable during generation, install .NET 8, add a C#
+   Script component to that entity, and set its class name to
    `ToolsTour.TourSpinner`.
-2. Install .NET 8 if it is not already available.
-3. Run `csharp_rebuild` from the Editor console and check the console for
-   compiler errors.
-4. Press **Ctrl+G** and observe the spinner.
+3. Run `csharp_rebuild` from the Editor console, then press **Ctrl+G**.
 
 ### 07 — Soft Body
 
@@ -164,11 +167,11 @@ The checked-in clip was generated with:
 
 ```sh
 ffmpeg -f lavfi -i testsrc2=size=320x240:rate=24 -t 3 -an \
-  -c:v mpeg1video -q:v 8 -y Assets/ToolsTour/tour.mpg
+  -c:v mpeg1video -q:v 8 -y Videos/tour.mpg
 ```
 
 1. Select **Tour Video Screen** and inspect **Video Texture**.
-2. Set **Video** to `Assets/ToolsTour/tour.mpg` and **Target texture** to
+2. Set **Video** to `Videos/tour.mpg` and **Target texture** to
    `Assets/ToolsTour/VideoTextureTarget.attimage`.
 3. Assign that same target texture to the screen material.
 4. Press **Ctrl+G**; playback starts automatically and loops.

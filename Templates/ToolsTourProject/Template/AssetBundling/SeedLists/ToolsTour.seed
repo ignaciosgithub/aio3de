@@ -5,11 +5,11 @@
     "ClassData": [
         {
             "assetId": {
-                "guid": "{5F0BA291-BE7C-51FC-B5D1-7B294D93081A}",
-                "subId": 1488874441
+                "guid": "{9382E31B-A519-50E7-9936-6AEE82783A16}",
+                "subId": 4131245619
             },
             "platformFlags": 255,
-            "pathHint": "levels/arena/arena.spawnable"
+            "pathHint": "levels/toolstour/toolstour.spawnable"
         }
     ]
 }
