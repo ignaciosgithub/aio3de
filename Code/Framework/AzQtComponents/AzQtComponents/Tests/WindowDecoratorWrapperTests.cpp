@@ -19,6 +19,7 @@
 #include <QDockWidget>
 #include <QEvent>
 #include <QMainWindow>
+#include <QMouseEvent>
 
 namespace AzQtComponents
 {
@@ -94,7 +95,7 @@ namespace AzQtComponents
         EXPECT_TRUE(guestSize.height() >= minimumSize.height());
     }
 
-    TEST_F(WindowDecorationWrapperTests, FancyDocking_SetsFloatingGeometryBeforeFirstShow)
+    TEST_F(WindowDecorationWrapperTests, FancyDocking_SetsFloatingGeometryAndIgnoresClickWithoutDrag)
     {
         DockMainWindow mainWindow;
         FancyDocking fancyDocking(&mainWindow);
@@ -105,6 +106,23 @@ namespace AzQtComponents
         mainWindow.show();
         dockWidget->show();
         QApplication::processEvents();
+
+        int dragStateChangeCount = 0;
+        QObject::connect(&fancyDocking, &FancyDocking::dragStateChanged, &fancyDocking,
+            [&dragStateChangeCount](bool) { ++dragStateChangeCount; });
+        const QPoint pressPosition = dockWidget->titleBarWidget()->geometry().center();
+        const QPoint globalPressPosition = dockWidget->mapToGlobal(pressPosition);
+        QMouseEvent pressEvent(
+            QEvent::MouseButtonPress, QPointF(pressPosition), QPointF(globalPressPosition),
+            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(dockWidget, &pressEvent);
+        QMouseEvent releaseEvent(
+            QEvent::MouseButtonRelease, QPointF(pressPosition), QPointF(globalPressPosition),
+            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(dockWidget, &releaseEvent);
+        QApplication::processEvents();
+        EXPECT_EQ(dragStateChangeCount, 0);
+        EXPECT_FALSE(fancyDocking.IsDragging());
 
         const QRect expectedGeometry(100, 100, 300, 200);
         FloatingDockGeometryEventFilter eventFilter;

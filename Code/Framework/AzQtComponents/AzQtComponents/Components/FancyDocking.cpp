@@ -185,7 +185,6 @@ namespace AzQtComponents
         mainWindow->installEventFilter(this);
 
         dockWidget->setWidget(mainWindow);
-        dockWidget->installEventFilter(this);
         QRect adjustedGeometry = geometry;
         AzQtComponents::EnsureGeometryWithinScreenTop(adjustedGeometry);
         if (!adjustedGeometry.isNull())
@@ -1545,6 +1544,7 @@ namespace AzQtComponents
             }
 
             m_dropZoneState.setDragging(true);
+            Q_EMIT dragStateChanged(true);
         }
 
         if (m_dropZoneState.dragging())
@@ -2351,6 +2351,11 @@ namespace AzQtComponents
     bool FancyDocking::IsDockWidgetBeingDragged(QDockWidget* dock)
     {
         return m_state.draggedDockWidget == dock;
+    }
+
+    bool FancyDocking::IsDragging() const
+    {
+        return m_dropZoneState.dragging();
     }
 
     /**
@@ -3600,7 +3605,11 @@ namespace AzQtComponents
         }
 
         m_state.dock = nullptr;
-        m_dropZoneState.setDragging(false);
+        if (m_dropZoneState.dragging())
+        {
+            m_dropZoneState.setDragging(false);
+            Q_EMIT dragStateChanged(false);
+        }
         m_state.tabWidget = nullptr;
         m_state.setPlaceholder(QRect(), nullptr);
         m_state.floatingDockContainer = nullptr;
