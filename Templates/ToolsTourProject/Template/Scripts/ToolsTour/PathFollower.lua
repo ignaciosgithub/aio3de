@@ -11,7 +11,7 @@ local PathFollower = {
         WaypointB = { default = EntityId() },
         Speed = { default = 3.0 },
         RepathInterval = { default = 0.5 },
-        ArriveDistance = { default = 0.25 },
+        ArriveDistance = { default = 0.5 },
     },
 }
 
@@ -53,14 +53,15 @@ function PathFollower:OnTick(deltaTime)
     end
 
     if self.waypoint > #self.path then
-        local target = self.useA and self.Properties.WaypointA or self.Properties.WaypointB
-        if target:IsValid()
-            and (TransformBus.Event.GetWorldTranslation(target)
-                - TransformBus.Event.GetWorldTranslation(self.entityId)):GetLength()
+        local pathEnd = self.path[#self.path]
+        if pathEnd
+            and (pathEnd - TransformBus.Event.GetWorldTranslation(self.entityId)):GetLength()
                 <= self.Properties.ArriveDistance
         then
             self.useA = not self.useA
             self.repathTimer = 0.0
+            self.path = {}
+            self.waypoint = 1
         end
         return
     end

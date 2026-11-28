@@ -767,12 +767,20 @@ namespace SoftBodyPhysics
 
                 for (auto& [deviceIndex, buffer] : destPositionsData)
                 {
+                    if (!buffer)
+                    {
+                        continue;
+                    }
                     buffer[v].Set(localPosition.GetX(), localPosition.GetY(), localPosition.GetZ());
                 }
                 if (!destNormalsData.empty())
                 {
                     for (auto& [deviceIndex, buffer] : destNormalsData)
                     {
+                        if (!buffer)
+                        {
+                            continue;
+                        }
                         buffer[v].Set(localNormal.GetX(), localNormal.GetY(), localNormal.GetZ());
                     }
                 }
