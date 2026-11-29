@@ -1,0 +1,15 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "AZStd::vector<SeedInfo, allocator>",
+    "ClassData": [
+        {
+            "assetId": {
+                "guid": "{9382E31B-A519-50E7-9936-6AEE82783A16}",
+                "subId": 4131245619
+            },
+            "platformFlags": 255,
+            "pathHint": "levels/toolstour/toolstour.spawnable"
+        }
+    ]
+}

@@ -1,0 +1,32 @@
+{
+    "format": "aibackbone-model-spec",
+    "version": 1,
+    "name": "tour_steering",
+    "inputs": [
+        { "name": "to_target_local_x", "type": "float" },
+        { "name": "to_target_local_y", "type": "float" },
+        { "name": "to_target_local_z", "type": "float" },
+        { "name": "distance_50", "type": "float" },
+        { "name": "line_of_sight", "type": "float" },
+        { "name": "own_speed_10", "type": "float" },
+        { "name": "cos_angle_to_target", "type": "float" },
+        { "name": "time_since_seen_2", "type": "float" }
+    ],
+    "layers": [
+        { "units": 32, "activation": "relu" },
+        { "units": 32, "activation": "tanh" }
+    ],
+    "outputs": [
+        { "name": "move_local_x", "type": "float" },
+        { "name": "move_local_y", "type": "float" },
+        { "name": "turn", "type": "float" },
+        { "name": "shoot", "type": "float" },
+        { "name": "jump", "type": "float" }
+    ],
+    "output_activation": "tanh",
+    "training": {
+        "epochs": 150,
+        "learning_rate": 0.001,
+        "batch_size": 32
+    }
+}

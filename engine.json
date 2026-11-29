@@ -136,6 +136,7 @@
         "Templates/DefaultGem",
         "Templates/DefaultProject",
         "Templates/FpsProject",
+        "Templates/ToolsTourProject",
         "Templates/PlatformerProject",
         "Templates/RacingProject",
         "Templates/GemRepo",
