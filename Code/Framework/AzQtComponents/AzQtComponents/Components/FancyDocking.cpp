@@ -1505,8 +1505,7 @@ namespace AzQtComponents
             // will be executed, instead of qt's default docking.  This also allows
             // us to hide the dock widget if it's floating and still receive the events
             // since otherwise they would be lost if the widget was hidden.
-            m_mainWindow->grabMouse();
-            m_mainWindow->grabKeyboard();
+            grabMouseAndKeyboardForDragging();
 
             // If we're dragging a dock widget that is the only widget in a floating
             // window, let's hide the floating window so it doesn't get in the way.
@@ -2035,8 +2034,7 @@ namespace AzQtComponents
 
         // We need to grab the mouse and keyboard immediately because the QTabBar that is part of our
         // DockTabWidget overrides the mouse/key press/move/release events
-        m_mainWindow->grabMouse();
-        m_mainWindow->grabKeyboard();
+        grabMouseAndKeyboardForDragging();
     }
 
     /**
@@ -3583,6 +3581,19 @@ namespace AzQtComponents
     /**
      * Clear our dragging state and remove the any drop zones that have been setup
      */
+    void FancyDocking::grabMouseAndKeyboardForDragging()
+    {
+        if (!m_state.mouseTrackingStateSaved)
+        {
+            m_state.mouseTrackingBeforeDragging = m_mainWindow->hasMouseTracking();
+            m_state.mouseTrackingStateSaved = true;
+        }
+
+        m_mainWindow->setMouseTracking(true);
+        m_mainWindow->grabMouse();
+        m_mainWindow->grabKeyboard();
+    }
+
     void FancyDocking::clearDraggingState()
     {
         if (QApplication::overrideCursor())
@@ -3592,6 +3603,11 @@ namespace AzQtComponents
 
         // Release the mouse and keyboard from our main window since we grab them when we start dragging
         m_mainWindow->releaseMouse();
+        if (m_state.mouseTrackingStateSaved)
+        {
+            m_mainWindow->setMouseTracking(m_state.mouseTrackingBeforeDragging);
+            m_state.mouseTrackingStateSaved = false;
+        }
         m_mainWindow->releaseKeyboard();
 
         // Restore the dragged widget to its dock widget, and reparent our empty

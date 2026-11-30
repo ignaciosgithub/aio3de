@@ -54,18 +54,6 @@ namespace AzQtComponents
         QRect m_geometryAtFirstShow;
     };
 
-    class TestFancyDocking
-        : public FancyDocking
-    {
-    public:
-        using FancyDocking::FancyDocking;
-
-        bool FilterEvent(QObject* watched, QEvent* event)
-        {
-            return eventFilter(watched, event);
-        }
-    };
-
     class WindowDecorationWrapperTests
         : public ::UnitTest::LeakDetectionFixture
     {
@@ -152,7 +140,7 @@ namespace AzQtComponents
     TEST_F(WindowDecorationWrapperTests, FancyDocking_EndsDragWhenMoveReportsNoButtons)
     {
         DockMainWindow mainWindow;
-        TestFancyDocking fancyDocking(&mainWindow);
+        FancyDocking fancyDocking(&mainWindow);
         auto dockWidget = new StyledDockWidget(QStringLiteral("Dock"), &mainWindow);
         dockWidget->setWidget(new QWidget(dockWidget));
         mainWindow.addDockWidget(Qt::LeftDockWidgetArea, dockWidget);
@@ -160,6 +148,7 @@ namespace AzQtComponents
         mainWindow.show();
         dockWidget->show();
         QApplication::processEvents();
+        const bool originalMouseTracking = mainWindow.hasMouseTracking();
         fancyDocking.makeDockWidgetFloating(dockWidget, QRect(100, 100, 300, 200));
         QApplication::processEvents();
 
@@ -194,20 +183,22 @@ namespace AzQtComponents
             Qt::NoModifier);
         QApplication::sendEvent(dockWidget, &moveEvent);
         EXPECT_TRUE(fancyDocking.IsDragging());
+        EXPECT_TRUE(mainWindow.hasMouseTracking());
 
         QMouseEvent moveWithoutButtonsEvent(
             QEvent::MouseMove,
-            QPointF(movePosition),
+            QPointF(mainWindow.mapFromGlobal(globalMovePosition)),
             QPointF(globalMovePosition),
             Qt::NoButton,
             Qt::NoButton,
             Qt::NoModifier);
-        EXPECT_TRUE(fancyDocking.FilterEvent(&mainWindow, &moveWithoutButtonsEvent));
+        QApplication::sendEvent(&mainWindow, &moveWithoutButtonsEvent);
         QApplication::processEvents();
 
         EXPECT_FALSE(fancyDocking.IsDragging());
         EXPECT_EQ(dragStartCount, 1);
         EXPECT_EQ(dragEndCount, 1);
+        EXPECT_EQ(mainWindow.hasMouseTracking(), originalMouseTracking);
     }
 
 } // namespace AzQtComponents

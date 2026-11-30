@@ -153,6 +153,7 @@ namespace AzQtComponents
         QString getUniqueDockWidgetName(const QString& prefix);
         void destroyIfUseless(QMainWindow* mw);
         void clearDraggingState();
+        void grabMouseAndKeyboardForDragging();
         QDockWidget* getTabWidgetContainer(QObject* obj);
         void undockDockWidget(QDockWidget* dockWidget, QDockWidget* placeholder = nullptr);
         void SetDragOrDockOnFloatingMainWindow(QMainWindow* mainWindow);
@@ -208,6 +209,8 @@ namespace AzQtComponents
             QPointer<QDockWidget> draggedDockWidget;  // This could be different from m_state.dock if the dock widget being dragged is tabbed
             QPointer<QDockWidget> floatingDockContainer;
             QPointer<QDockWidget> floatingSourceTransparent;
+            bool mouseTrackingBeforeDragging = false;
+            bool mouseTrackingStateSaved = false;
             bool updateInProgress = false;
             int snappedSide = 0;
 
