@@ -16,6 +16,7 @@
 #include <AzCore/std/smart_ptr/make_shared.h>
 
 #include <QApplication>
+#include <QCursor>
 #include <QDockWidget>
 #include <QEvent>
 #include <QMainWindow>
@@ -51,6 +52,18 @@ namespace AzQtComponents
         bool m_firstShowSeen = false;
         bool m_movedAfterFirstShow = false;
         QRect m_geometryAtFirstShow;
+    };
+
+    class TestFancyDocking
+        : public FancyDocking
+    {
+    public:
+        using FancyDocking::FancyDocking;
+
+        bool FilterEvent(QObject* watched, QEvent* event)
+        {
+            return eventFilter(watched, event);
+        }
     };
 
     class WindowDecorationWrapperTests
@@ -134,6 +147,67 @@ namespace AzQtComponents
         EXPECT_TRUE(eventFilter.m_firstShowSeen);
         EXPECT_EQ(expectedGeometry, eventFilter.m_geometryAtFirstShow);
         EXPECT_FALSE(eventFilter.m_movedAfterFirstShow);
+    }
+
+    TEST_F(WindowDecorationWrapperTests, FancyDocking_EndsDragWhenMoveReportsNoButtons)
+    {
+        DockMainWindow mainWindow;
+        TestFancyDocking fancyDocking(&mainWindow);
+        auto dockWidget = new StyledDockWidget(QStringLiteral("Dock"), &mainWindow);
+        dockWidget->setWidget(new QWidget(dockWidget));
+        mainWindow.addDockWidget(Qt::LeftDockWidgetArea, dockWidget);
+        mainWindow.resize(500, 400);
+        mainWindow.show();
+        dockWidget->show();
+        QApplication::processEvents();
+        fancyDocking.makeDockWidgetFloating(dockWidget, QRect(100, 100, 300, 200));
+        QApplication::processEvents();
+
+        int dragStartCount = 0;
+        int dragEndCount = 0;
+        QObject::connect(&fancyDocking, &FancyDocking::dragStateChanged, &fancyDocking,
+            [&dragStartCount, &dragEndCount](bool dragging)
+            {
+                dragging ? ++dragStartCount : ++dragEndCount;
+            });
+
+        const QPoint pressPosition = dockWidget->titleBarWidget()->rect().center();
+        const QPoint globalPressPosition = dockWidget->mapToGlobal(pressPosition);
+        QMouseEvent pressEvent(
+            QEvent::MouseButtonPress,
+            QPointF(pressPosition),
+            QPointF(globalPressPosition),
+            Qt::LeftButton,
+            Qt::LeftButton,
+            Qt::NoModifier);
+        QApplication::sendEvent(dockWidget, &pressEvent);
+
+        const QPoint globalMovePosition = globalPressPosition + QPoint(600, 600);
+        QCursor::setPos(globalMovePosition);
+        const QPoint movePosition = dockWidget->mapFromGlobal(globalMovePosition);
+        QMouseEvent moveEvent(
+            QEvent::MouseMove,
+            QPointF(movePosition),
+            QPointF(globalMovePosition),
+            Qt::NoButton,
+            Qt::LeftButton,
+            Qt::NoModifier);
+        QApplication::sendEvent(dockWidget, &moveEvent);
+        EXPECT_TRUE(fancyDocking.IsDragging());
+
+        QMouseEvent moveWithoutButtonsEvent(
+            QEvent::MouseMove,
+            QPointF(movePosition),
+            QPointF(globalMovePosition),
+            Qt::NoButton,
+            Qt::NoButton,
+            Qt::NoModifier);
+        EXPECT_TRUE(fancyDocking.FilterEvent(&mainWindow, &moveWithoutButtonsEvent));
+        QApplication::processEvents();
+
+        EXPECT_FALSE(fancyDocking.IsDragging());
+        EXPECT_EQ(dragStartCount, 1);
+        EXPECT_EQ(dragEndCount, 1);
     }
 
 } // namespace AzQtComponents

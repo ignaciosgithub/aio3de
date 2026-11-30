@@ -24,10 +24,11 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QByteArray>
 #include <QCursor>
-#include <QDebug>
 #include <QDockWidget>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QTimer>
 #include <QLabel>
 #include <QMouseEvent>
@@ -45,6 +46,13 @@
 static void OptimizedSetParent(QWidget* widget, QWidget* parent)
 {
     widget->setParent(parent);
+}
+
+static bool IsXWaylandSession()
+{
+    static const bool isXWaylandSession =
+        QGuiApplication::platformName() == QStringLiteral("xcb") && !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY");
+    return isXWaylandSession;
 }
 
 namespace AzQtComponents
@@ -1408,6 +1416,21 @@ namespace AzQtComponents
             return false;
         }
 
+        if (!(event->buttons() & Qt::LeftButton))
+        {
+            const QPointF globalPosition = event->globalPosition();
+            const QPointF localPosition = m_state.dock->mapFromGlobal(globalPosition.toPoint());
+            QMouseEvent releaseEvent(
+                QEvent::MouseButtonRelease,
+                localPosition,
+                globalPosition,
+                Qt::LeftButton,
+                Qt::NoButton,
+                event->modifiers());
+            dockMouseReleaseEvent(m_state.dock, &releaseEvent);
+            return true;
+        }
+
         // If we are dragging a floating dock widget, then we need to use the
         // actual dock widget child as our reference
         if (m_state.floatingDockContainer && m_state.floatingDockContainer == dock)
@@ -1530,7 +1553,15 @@ namespace AzQtComponents
                     singleFloatingDockWidget->showNormal();
                 }
 
-                singleFloatingDockWidget->hide();
+                if (IsXWaylandSession())
+                {
+                    singleFloatingDockWidget->setWindowOpacity(0.0);
+                    m_state.floatingSourceTransparent = singleFloatingDockWidget;
+                }
+                else
+                {
+                    singleFloatingDockWidget->hide();
+                }
             }
             // Otherwise, we need to hide the original widget while we are dragging
             // around the placeholder. Actual hiding it would minimize the dock
@@ -2400,7 +2431,10 @@ namespace AzQtComponents
             // We also need to account for the window decoration wrapper margins
             // that get added on to floating dock widgets. There is no extra
             // top margin because of the title bar.
-            WindowDecorationWrapper* windowWrapper = qobject_cast<WindowDecorationWrapper*>(m_mainWindow->parentWidget()->parentWidget());
+            QWidget* mainWindowParent = m_mainWindow->parentWidget();
+            WindowDecorationWrapper* windowWrapper = mainWindowParent
+                ? qobject_cast<WindowDecorationWrapper*>(mainWindowParent->parentWidget())
+                : nullptr;
             if (windowWrapper)
             {
                 QMargins wrapperMargins = windowWrapper->margins();
@@ -3581,6 +3615,12 @@ namespace AzQtComponents
             m_emptyWidget->setParent(this);
         }
 
+        if (m_state.floatingSourceTransparent)
+        {
+            m_state.floatingSourceTransparent->setWindowOpacity(1.0);
+        }
+        m_state.floatingSourceTransparent = nullptr;
+
         // If we hid the floating container of the dragged widget because it was
         // the only visible one, then we need to show it again
         if (m_state.dock)
@@ -3654,7 +3694,9 @@ namespace AzQtComponents
      */
     int FancyDocking::titleBarOffset(const QDockWidget* dockWidget) const
     {
-        if (auto outerDockWidget = qobject_cast<StyledDockWidget*>(dockWidget->parentWidget()->parentWidget()))
+        QWidget* dockWidgetParent = dockWidget->parentWidget();
+        QWidget* outerDockWidgetParent = dockWidgetParent ? dockWidgetParent->parentWidget() : nullptr;
+        if (auto outerDockWidget = qobject_cast<StyledDockWidget*>(outerDockWidgetParent))
         {
             return style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, outerDockWidget->customTitleBar());
         }

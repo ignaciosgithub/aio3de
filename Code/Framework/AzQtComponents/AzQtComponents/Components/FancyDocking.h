@@ -207,6 +207,7 @@ namespace AzQtComponents
             QPointer<QWidget> draggedWidget;
             QPointer<QDockWidget> draggedDockWidget;  // This could be different from m_state.dock if the dock widget being dragged is tabbed
             QPointer<QDockWidget> floatingDockContainer;
+            QPointer<QDockWidget> floatingSourceTransparent;
             bool updateInProgress = false;
             int snappedSide = 0;
 
