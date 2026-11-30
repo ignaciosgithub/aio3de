@@ -1186,6 +1186,20 @@ namespace AzQtComponents
      * valid drop target if applicable. If the drop target is excluded (e.g. we
      * are dragging this widget), then its parent main window will be returned.
      */
+    bool FancyDocking::isFloatingSourceOrChild(const QWidget* widget) const
+    {
+        const QWidget* floatingSource = m_state.floatingSourceTransparent;
+        for (const QWidget* currentWidget = widget; currentWidget; currentWidget = currentWidget->parentWidget())
+        {
+            if (currentWidget == floatingSource)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     QWidget* FancyDocking::dropTargetForWidget(QWidget* widget, const QPoint& globalPos, QWidget* exclude) const
     {
         auto isExcluded = [&](const QWidget* x)
@@ -1200,7 +1214,7 @@ namespace AzQtComponents
             return false;
         };
 
-        if (!widget || widget->isHidden())
+        if (!widget || widget->isHidden() || isFloatingSourceOrChild(widget))
         {
             return nullptr;
         }
@@ -1237,6 +1251,11 @@ namespace AzQtComponents
         // our current drop target is on a floating main window
         QMainWindow* dropOntoFloatingMainWindow = nullptr;
         QWidget* dropOnto = m_dropZoneState.dropOnto();
+        if (isFloatingSourceOrChild(dropOnto))
+        {
+            dropOnto = nullptr;
+        }
+
         if (qobject_cast<QDockWidget*>(dropOnto))
         {
             // If our drop target is a dock widget, then check if its parent is
@@ -1277,6 +1296,11 @@ namespace AzQtComponents
         {
             QDockWidget* dockWidget = m_mainWindow->findChild<QDockWidget*>(name, Qt::FindDirectChildrenOnly);
             if (!dockWidget)
+            {
+                continue;
+            }
+
+            if (isFloatingSourceOrChild(dockWidget))
             {
                 continue;
             }
@@ -1365,7 +1389,7 @@ namespace AzQtComponents
         {
             for (QDockWidget* dockWidget : m_mainWindow->findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly))
             {
-                if (!dockWidget->isFloating())
+                if (!dockWidget->isFloating() && !isFloatingSourceOrChild(dockWidget))
                 {
                     mainWindowDockWidgets.append(dockWidget);
                 }
@@ -1664,7 +1688,7 @@ namespace AzQtComponents
         {
             // Only look at floating windows that aren't hidden
             QWindow* dockWidgetWindow = dockWidget->windowHandle();
-            if (dockWidget->isHidden() || !dockWidget->isFloating() || !dockWidgetWindow)
+            if (isFloatingSourceOrChild(dockWidget) || dockWidget->isHidden() || !dockWidget->isFloating() || !dockWidgetWindow)
             {
                 continue;
             }

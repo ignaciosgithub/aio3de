@@ -24,6 +24,19 @@
 
 namespace AzQtComponents
 {
+    struct FancyDockingTestAccess
+    {
+        static void SetFloatingSourceTransparent(FancyDocking& fancyDocking, QDockWidget* source)
+        {
+            fancyDocking.m_state.floatingSourceTransparent = source;
+        }
+
+        static QWidget* DropWidgetUnderMouse(FancyDocking& fancyDocking, const QPoint& globalPosition, QWidget* exclude)
+        {
+            return fancyDocking.dropWidgetUnderMouse(globalPosition, exclude);
+        }
+    };
+
     class FloatingDockGeometryEventFilter
         : public QObject
     {
@@ -199,6 +212,45 @@ namespace AzQtComponents
         EXPECT_EQ(dragStartCount, 1);
         EXPECT_EQ(dragEndCount, 1);
         EXPECT_EQ(mainWindow.hasMouseTracking(), originalMouseTracking);
+    }
+
+    TEST_F(WindowDecorationWrapperTests, FancyDocking_SkipsTransparentFloatingSourceWhenFindingDropTarget)
+    {
+        DockMainWindow mainWindow;
+        FancyDocking fancyDocking(&mainWindow);
+        auto targetDockWidget = new StyledDockWidget(QStringLiteral("Target"), &mainWindow);
+        targetDockWidget->setWidget(new QWidget(targetDockWidget));
+        auto sourceDockWidget = new StyledDockWidget(QStringLiteral("Source"), &mainWindow);
+        sourceDockWidget->setWidget(new QWidget(sourceDockWidget));
+        mainWindow.addDockWidget(Qt::LeftDockWidgetArea, targetDockWidget);
+        mainWindow.addDockWidget(Qt::RightDockWidgetArea, sourceDockWidget);
+        mainWindow.resize(600, 400);
+        mainWindow.show();
+        targetDockWidget->show();
+        sourceDockWidget->show();
+        QApplication::processEvents();
+
+        QPoint globalPosition = targetDockWidget->mapToGlobal(targetDockWidget->rect().center());
+        fancyDocking.makeDockWidgetFloating(sourceDockWidget, QRect(globalPosition - QPoint(50, 50), QSize(200, 120)));
+        QApplication::processEvents();
+
+        auto floatingMainWindow = qobject_cast<QMainWindow*>(sourceDockWidget->parentWidget());
+        ASSERT_NE(floatingMainWindow, nullptr);
+        auto floatingContainer = qobject_cast<QDockWidget*>(floatingMainWindow->parentWidget());
+        ASSERT_NE(floatingContainer, nullptr);
+
+        globalPosition = targetDockWidget->mapToGlobal(targetDockWidget->rect().center());
+        floatingContainer->setGeometry(QRect(globalPosition - QPoint(50, 50), QSize(200, 120)));
+        floatingContainer->setWindowOpacity(0.0);
+        floatingContainer->show();
+        QApplication::processEvents();
+
+        globalPosition = targetDockWidget->mapToGlobal(targetDockWidget->rect().center());
+        ASSERT_TRUE(floatingContainer->frameGeometry().contains(globalPosition));
+        ASSERT_TRUE(floatingContainer->isVisible());
+        FancyDockingTestAccess::SetFloatingSourceTransparent(fancyDocking, floatingContainer);
+
+        EXPECT_EQ(FancyDockingTestAccess::DropWidgetUnderMouse(fancyDocking, globalPosition, sourceDockWidget), targetDockWidget);
     }
 
 } // namespace AzQtComponents
