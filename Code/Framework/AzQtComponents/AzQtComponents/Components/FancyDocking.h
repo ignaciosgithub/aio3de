@@ -111,6 +111,8 @@ namespace AzQtComponents
         void updateFloatingPixmap();
 
     private:
+        friend struct FancyDockingTestAccess;
+
         typedef QMap<QString, QPair<QStringList, QByteArray> > SerializedMapType;
         typedef QMap<QString, TabContainerType> SerializedTabType;
 
@@ -143,6 +145,7 @@ namespace AzQtComponents
         bool canDragDockWidget(QDockWidget* dock, QPoint mousePos);
         void startDraggingWidget(QDockWidget* dock, const QPoint& pressPos, int tabIndex = -1);
         Qt::DockWidgetArea dockAreaForPos(const QPoint& globalPos);
+        bool isFloatingSourceOrChild(const QWidget* widget) const;
         QWidget* dropTargetForWidget(QWidget* widget, const QPoint& globalPos, QWidget* exclude) const;
         QWidget* dropWidgetUnderMouse(const QPoint& globalPos, QWidget* exclude) const;
         QRect getAbsoluteDropZone(QWidget* dock, Qt::DockWidgetArea& area, const QPoint& globalPos = QPoint());
@@ -153,6 +156,7 @@ namespace AzQtComponents
         QString getUniqueDockWidgetName(const QString& prefix);
         void destroyIfUseless(QMainWindow* mw);
         void clearDraggingState();
+        void grabMouseAndKeyboardForDragging();
         QDockWidget* getTabWidgetContainer(QObject* obj);
         void undockDockWidget(QDockWidget* dockWidget, QDockWidget* placeholder = nullptr);
         void SetDragOrDockOnFloatingMainWindow(QMainWindow* mainWindow);
@@ -207,6 +211,9 @@ namespace AzQtComponents
             QPointer<QWidget> draggedWidget;
             QPointer<QDockWidget> draggedDockWidget;  // This could be different from m_state.dock if the dock widget being dragged is tabbed
             QPointer<QDockWidget> floatingDockContainer;
+            QPointer<QDockWidget> floatingSourceTransparent;
+            bool mouseTrackingBeforeDragging = false;
+            bool mouseTrackingStateSaved = false;
             bool updateInProgress = false;
             int snappedSide = 0;
 

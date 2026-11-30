@@ -24,10 +24,11 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QByteArray>
 #include <QCursor>
-#include <QDebug>
 #include <QDockWidget>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QTimer>
 #include <QLabel>
 #include <QMouseEvent>
@@ -45,6 +46,13 @@
 static void OptimizedSetParent(QWidget* widget, QWidget* parent)
 {
     widget->setParent(parent);
+}
+
+static bool IsXWaylandSession()
+{
+    static const bool isXWaylandSession =
+        QGuiApplication::platformName() == QStringLiteral("xcb") && !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY");
+    return isXWaylandSession;
 }
 
 namespace AzQtComponents
@@ -1178,6 +1186,20 @@ namespace AzQtComponents
      * valid drop target if applicable. If the drop target is excluded (e.g. we
      * are dragging this widget), then its parent main window will be returned.
      */
+    bool FancyDocking::isFloatingSourceOrChild(const QWidget* widget) const
+    {
+        const QWidget* floatingSource = m_state.floatingSourceTransparent;
+        for (const QWidget* currentWidget = widget; currentWidget; currentWidget = currentWidget->parentWidget())
+        {
+            if (currentWidget == floatingSource)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     QWidget* FancyDocking::dropTargetForWidget(QWidget* widget, const QPoint& globalPos, QWidget* exclude) const
     {
         auto isExcluded = [&](const QWidget* x)
@@ -1192,7 +1214,7 @@ namespace AzQtComponents
             return false;
         };
 
-        if (!widget || widget->isHidden())
+        if (!widget || widget->isHidden() || isFloatingSourceOrChild(widget))
         {
             return nullptr;
         }
@@ -1229,6 +1251,11 @@ namespace AzQtComponents
         // our current drop target is on a floating main window
         QMainWindow* dropOntoFloatingMainWindow = nullptr;
         QWidget* dropOnto = m_dropZoneState.dropOnto();
+        if (isFloatingSourceOrChild(dropOnto))
+        {
+            dropOnto = nullptr;
+        }
+
         if (qobject_cast<QDockWidget*>(dropOnto))
         {
             // If our drop target is a dock widget, then check if its parent is
@@ -1269,6 +1296,11 @@ namespace AzQtComponents
         {
             QDockWidget* dockWidget = m_mainWindow->findChild<QDockWidget*>(name, Qt::FindDirectChildrenOnly);
             if (!dockWidget)
+            {
+                continue;
+            }
+
+            if (isFloatingSourceOrChild(dockWidget))
             {
                 continue;
             }
@@ -1357,7 +1389,7 @@ namespace AzQtComponents
         {
             for (QDockWidget* dockWidget : m_mainWindow->findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly))
             {
-                if (!dockWidget->isFloating())
+                if (!dockWidget->isFloating() && !isFloatingSourceOrChild(dockWidget))
                 {
                     mainWindowDockWidgets.append(dockWidget);
                 }
@@ -1406,6 +1438,21 @@ namespace AzQtComponents
         if (!m_state.dock)
         {
             return false;
+        }
+
+        if (!(event->buttons() & Qt::LeftButton))
+        {
+            const QPointF globalPosition = event->globalPosition();
+            const QPointF localPosition = m_state.dock->mapFromGlobal(globalPosition.toPoint());
+            QMouseEvent releaseEvent(
+                QEvent::MouseButtonRelease,
+                localPosition,
+                globalPosition,
+                Qt::LeftButton,
+                Qt::NoButton,
+                event->modifiers());
+            dockMouseReleaseEvent(m_state.dock, &releaseEvent);
+            return true;
         }
 
         // If we are dragging a floating dock widget, then we need to use the
@@ -1482,8 +1529,7 @@ namespace AzQtComponents
             // will be executed, instead of qt's default docking.  This also allows
             // us to hide the dock widget if it's floating and still receive the events
             // since otherwise they would be lost if the widget was hidden.
-            m_mainWindow->grabMouse();
-            m_mainWindow->grabKeyboard();
+            grabMouseAndKeyboardForDragging();
 
             // If we're dragging a dock widget that is the only widget in a floating
             // window, let's hide the floating window so it doesn't get in the way.
@@ -1530,7 +1576,15 @@ namespace AzQtComponents
                     singleFloatingDockWidget->showNormal();
                 }
 
-                singleFloatingDockWidget->hide();
+                if (IsXWaylandSession())
+                {
+                    singleFloatingDockWidget->setWindowOpacity(0.0);
+                    m_state.floatingSourceTransparent = singleFloatingDockWidget;
+                }
+                else
+                {
+                    singleFloatingDockWidget->hide();
+                }
             }
             // Otherwise, we need to hide the original widget while we are dragging
             // around the placeholder. Actual hiding it would minimize the dock
@@ -1634,7 +1688,7 @@ namespace AzQtComponents
         {
             // Only look at floating windows that aren't hidden
             QWindow* dockWidgetWindow = dockWidget->windowHandle();
-            if (dockWidget->isHidden() || !dockWidget->isFloating() || !dockWidgetWindow)
+            if (isFloatingSourceOrChild(dockWidget) || dockWidget->isHidden() || !dockWidget->isFloating() || !dockWidgetWindow)
             {
                 continue;
             }
@@ -2004,8 +2058,7 @@ namespace AzQtComponents
 
         // We need to grab the mouse and keyboard immediately because the QTabBar that is part of our
         // DockTabWidget overrides the mouse/key press/move/release events
-        m_mainWindow->grabMouse();
-        m_mainWindow->grabKeyboard();
+        grabMouseAndKeyboardForDragging();
     }
 
     /**
@@ -2400,7 +2453,10 @@ namespace AzQtComponents
             // We also need to account for the window decoration wrapper margins
             // that get added on to floating dock widgets. There is no extra
             // top margin because of the title bar.
-            WindowDecorationWrapper* windowWrapper = qobject_cast<WindowDecorationWrapper*>(m_mainWindow->parentWidget()->parentWidget());
+            QWidget* mainWindowParent = m_mainWindow->parentWidget();
+            WindowDecorationWrapper* windowWrapper = mainWindowParent
+                ? qobject_cast<WindowDecorationWrapper*>(mainWindowParent->parentWidget())
+                : nullptr;
             if (windowWrapper)
             {
                 QMargins wrapperMargins = windowWrapper->margins();
@@ -3549,6 +3605,19 @@ namespace AzQtComponents
     /**
      * Clear our dragging state and remove the any drop zones that have been setup
      */
+    void FancyDocking::grabMouseAndKeyboardForDragging()
+    {
+        if (!m_state.mouseTrackingStateSaved)
+        {
+            m_state.mouseTrackingBeforeDragging = m_mainWindow->hasMouseTracking();
+            m_state.mouseTrackingStateSaved = true;
+        }
+
+        m_mainWindow->setMouseTracking(true);
+        m_mainWindow->grabMouse();
+        m_mainWindow->grabKeyboard();
+    }
+
     void FancyDocking::clearDraggingState()
     {
         if (QApplication::overrideCursor())
@@ -3558,6 +3627,11 @@ namespace AzQtComponents
 
         // Release the mouse and keyboard from our main window since we grab them when we start dragging
         m_mainWindow->releaseMouse();
+        if (m_state.mouseTrackingStateSaved)
+        {
+            m_mainWindow->setMouseTracking(m_state.mouseTrackingBeforeDragging);
+            m_state.mouseTrackingStateSaved = false;
+        }
         m_mainWindow->releaseKeyboard();
 
         // Restore the dragged widget to its dock widget, and reparent our empty
@@ -3580,6 +3654,12 @@ namespace AzQtComponents
             m_emptyWidget->hide();
             m_emptyWidget->setParent(this);
         }
+
+        if (m_state.floatingSourceTransparent)
+        {
+            m_state.floatingSourceTransparent->setWindowOpacity(1.0);
+        }
+        m_state.floatingSourceTransparent = nullptr;
 
         // If we hid the floating container of the dragged widget because it was
         // the only visible one, then we need to show it again
@@ -3654,7 +3734,9 @@ namespace AzQtComponents
      */
     int FancyDocking::titleBarOffset(const QDockWidget* dockWidget) const
     {
-        if (auto outerDockWidget = qobject_cast<StyledDockWidget*>(dockWidget->parentWidget()->parentWidget()))
+        QWidget* dockWidgetParent = dockWidget->parentWidget();
+        QWidget* outerDockWidgetParent = dockWidgetParent ? dockWidgetParent->parentWidget() : nullptr;
+        if (auto outerDockWidget = qobject_cast<StyledDockWidget*>(outerDockWidgetParent))
         {
             return style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, outerDockWidget->customTitleBar());
         }
