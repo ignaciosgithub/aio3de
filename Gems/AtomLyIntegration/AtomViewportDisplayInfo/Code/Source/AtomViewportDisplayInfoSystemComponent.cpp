@@ -257,13 +257,26 @@ namespace AZ::Render
         if (rootPass)
         {
             auto database = m_gpuPassProfiler.CreatePassEntriesDatabase(rootPass);
-            auto sortedEntries = m_gpuPassProfiler.SortPassEntriesByTimestamps(database);
-            totalGpuMs = static_cast<double>(m_gpuPassProfiler.CalculateTotalGpuPassTime(sortedEntries)) / 1000000.0;
+            AZ::RPI::TimestampResult totalGpuTimestamp;
+            bool hasTotalGpuTimestamp = false;
             passes.reserve(database.size());
 
             for (const auto& [path, entry] : database)
             {
                 AZ_UNUSED(path);
+                if (entry.m_enabled && entry.m_timestampResult.GetDurationInTicks() > 0)
+                {
+                    if (hasTotalGpuTimestamp)
+                    {
+                        totalGpuTimestamp.Add(entry.m_timestampResult);
+                    }
+                    else
+                    {
+                        totalGpuTimestamp = entry.m_timestampResult;
+                        hasTotalGpuTimestamp = true;
+                    }
+                }
+
                 int depth = 0;
                 AZStd::string parentName;
                 for (const auto* parent = entry.m_parent; parent; parent = parent->m_parent)
@@ -279,6 +292,11 @@ namespace AZ::Render
                     { entry.m_path.GetCStr(), entry.m_name.GetCStr(), AZStd::move(parentName), depth, !entry.m_isParent,
                       entry.m_enabled,
                       static_cast<double>(entry.m_timestampResult.GetDurationInNanoseconds()) / 1000000.0 });
+            }
+
+            if (hasTotalGpuTimestamp)
+            {
+                totalGpuMs = static_cast<double>(totalGpuTimestamp.GetDurationInNanoseconds()) / 1000000.0;
             }
         }
 
