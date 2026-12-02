@@ -356,6 +356,31 @@ namespace AZ::Render
         char timestamp[32]{};
         strftime(timestamp, sizeof(timestamp), "%Y%m%d_%H%M%S", &localTime);
         m_capturePath = AZStd::string::format("%s/GpuPasses_%s.csv", directory.c_str(), timestamp);
+        if (AZ::IO::SystemFile::Exists(m_capturePath.c_str()))
+        {
+            bool foundAvailablePath = false;
+            for (int suffix = 2; suffix <= 99; ++suffix)
+            {
+                AZStd::string candidatePath =
+                    AZStd::string::format("%s/GpuPasses_%s_%d.csv", directory.c_str(), timestamp, suffix);
+                if (!AZ::IO::SystemFile::Exists(candidatePath.c_str()))
+                {
+                    m_capturePath = AZStd::move(candidatePath);
+                    foundAvailablePath = true;
+                    break;
+                }
+            }
+            if (!foundAvailablePath)
+            {
+                AZ_Warning(
+                    "GpuProfilerOverlay", false,
+                    "Unable to find a unique GPU pass capture path for timestamp %s; capture was not started.",
+                    timestamp);
+                r_gpuProfilerCaptureFrames = 0;
+                m_capturePath.clear();
+                return;
+            }
+        }
         if (!m_captureFile.Open(
                 m_capturePath.c_str(), AZ::IO::SystemFile::SF_OPEN_CREATE | AZ::IO::SystemFile::SF_OPEN_WRITE_ONLY))
         {
