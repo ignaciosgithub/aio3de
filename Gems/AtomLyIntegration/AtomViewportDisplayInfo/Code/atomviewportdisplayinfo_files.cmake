@@ -7,6 +7,8 @@
 #
 
 set(FILES
+    Source/GpuProfilerOverlayData.cpp
+    Source/GpuProfilerOverlayData.h
     Source/AtomViewportDisplayInfoSystemComponent.cpp
     Source/AtomViewportDisplayInfoSystemComponent.h
     Source/Module.cpp

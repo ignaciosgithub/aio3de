@@ -28,6 +28,9 @@ Editor --project-path <project> --runpython Editor/Scripts/build_tools_tour_leve
 Regenerate the deterministic AI dataset with
 `python Editor/Scripts/make_tour_dataset.py`.
 
+To see what each station costs on the GPU, enter `r_gpuProfilerOverlay 1` in the
+console (section 6.10 of the engine's `docs/aio3de/MANUAL.md`).
+
 ## Stations
 
 ### 01 — Behavior Tree
