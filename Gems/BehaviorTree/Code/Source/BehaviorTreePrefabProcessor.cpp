@@ -102,7 +102,7 @@ namespace BehaviorTree
     {
         if (auto* serializeContext = azrtti_cast<AZ::SerializeContext*>(context))
         {
-            serializeContext->Class<BehaviorTreePrefabProcessor, PrefabProcessor>()->Version(1);
+            serializeContext->Class<BehaviorTreePrefabProcessor, PrefabProcessor>()->Version(2);
         }
     }
 
