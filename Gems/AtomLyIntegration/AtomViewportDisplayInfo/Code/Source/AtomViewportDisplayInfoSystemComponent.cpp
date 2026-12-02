@@ -246,6 +246,11 @@ namespace AZ::Render
         AZ::RHI::Ptr<AZ::RPI::ParentPass> rootPass =
             currentPipeline ? currentPipeline->GetRootPass() : AZ::RHI::Ptr<AZ::RPI::ParentPass>{};
         UpdateGpuProfilerTimestampQueries(rootPass, true);
+        if (m_gpuProfilerWarmupTicks > 0)
+        {
+            --m_gpuProfilerWarmupTicks;
+            return;
+        }
 
         AZStd::vector<GpuProfilerPassData> passes;
         double totalGpuMs = 0.0;
@@ -304,6 +309,7 @@ namespace AZ::Render
             }
             m_timestampQueryRootPass = {};
             m_enabledTimestampQueriesByComponent = false;
+            m_gpuProfilerWarmupTicks = 0;
         }
 
         if (profilingEnabled && rootPass)
@@ -313,6 +319,10 @@ namespace AZ::Render
                 rootPass->SetTimestampQueryEnabled(true);
                 m_timestampQueryRootPass = rootPass;
                 m_enabledTimestampQueriesByComponent = true;
+                m_gpuProfilerWarmupTicks = GpuProfilerWarmupTicks;
+                m_gpuProfilerOverlayData.Reset();
+                m_displayedGpuProfilerSnapshot = {};
+                m_lastGpuProfilerSnapshotUpdate.reset();
             }
         }
         else if (m_timestampQueryRootPass && m_enabledTimestampQueriesByComponent)
@@ -323,6 +333,7 @@ namespace AZ::Render
             }
             m_timestampQueryRootPass = {};
             m_enabledTimestampQueriesByComponent = false;
+            m_gpuProfilerWarmupTicks = 0;
         }
     }
 

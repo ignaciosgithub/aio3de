@@ -76,6 +76,7 @@ namespace AZ
             void DrawGpuProfilerOverlay(const AZ::RPI::ViewportContextPtr& viewportContext);
 
             static constexpr float BaseFontSize = 0.7f;
+            static constexpr AZ::u32 GpuProfilerWarmupTicks = 4;
 
             struct CaptureGroupAverage
             {
@@ -101,6 +102,7 @@ namespace AZ
             GpuProfilerOverlaySnapshot m_displayedGpuProfilerSnapshot;
             AZ::u32 m_captureFramesRemaining = 0;
             AZ::u32 m_captureTicksWithoutTimestamps = 0;
+            AZ::u32 m_gpuProfilerWarmupTicks = 0;
             AZ::u64 m_captureFrameIndex = 0;
             bool m_enabledTimestampQueriesByComponent = false;
             bool m_updateRootPassQuery = true;
