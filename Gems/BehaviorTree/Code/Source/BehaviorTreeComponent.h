@@ -34,6 +34,7 @@ namespace BehaviorTree
 
         void SetConfiguration(const AZStd::string& treeFile, float tickInterval, bool startActive, bool debugLogTransitions);
         const AZStd::string& GetTreeFile() const { return m_treeFile; }
+        void SetTreeFile(const AZStd::string& treeFile) { m_treeFile = treeFile; }
         void Activate() override;
         void Deactivate() override;
 
