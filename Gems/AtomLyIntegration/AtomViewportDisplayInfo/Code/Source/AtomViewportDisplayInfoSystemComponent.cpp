@@ -335,12 +335,17 @@ namespace AZ::Render
             if (!rootPass->IsTimestampQueryEnabled())
             {
                 rootPass->SetTimestampQueryEnabled(true);
+                // Only warm up on the first enable; re-enabling after another tool turned queries off must not
+                // restart the warmup, or a tool that toggles queries every few ticks would stall sampling.
+                if (!m_enabledTimestampQueriesByComponent)
+                {
+                    m_gpuProfilerWarmupTicks = GpuProfilerWarmupTicks;
+                    m_gpuProfilerOverlayData.Reset();
+                    m_displayedGpuProfilerSnapshot = {};
+                    m_lastGpuProfilerSnapshotUpdate.reset();
+                }
                 m_timestampQueryRootPass = rootPass;
                 m_enabledTimestampQueriesByComponent = true;
-                m_gpuProfilerWarmupTicks = GpuProfilerWarmupTicks;
-                m_gpuProfilerOverlayData.Reset();
-                m_displayedGpuProfilerSnapshot = {};
-                m_lastGpuProfilerSnapshotUpdate.reset();
             }
         }
         else if (m_timestampQueryRootPass && m_enabledTimestampQueriesByComponent)
