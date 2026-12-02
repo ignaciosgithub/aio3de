@@ -12,6 +12,13 @@ runtime nodes and blackboard values during game mode.
 
 ## Packaged games
 
+Project-relative paths and paths relative to a gem's `Assets/` folder are
+supported. Tree products can also be referenced directly with an
+`@products@/...` path. Absolute paths and other aliases are supported when
+they resolve to a file inside an asset scan folder; prefab processing rewrites
+those paths to the scan-folder-relative path in the built level. Files outside
+asset scan folders cannot be included in exported games.
+
 At runtime, a relative tree path is checked in this order: the project source
 under `@projectroot@`, the lowercase product path under `@products@`, then the
 case-preserving product path when it differs. This keeps fresh source edits

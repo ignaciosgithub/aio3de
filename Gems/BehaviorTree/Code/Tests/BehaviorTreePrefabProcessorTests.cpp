@@ -34,6 +34,10 @@ namespace UnitTest
     class BehaviorTreePrefabProcessorTests : public ToolsApplicationFixture<false>
     {
     public:
+        using TreeSourceAsset = BehaviorTree::BehaviorTreePrefabProcessor::TreeSourceAsset;
+        using TreeSourceLookup = BehaviorTree::BehaviorTreePrefabProcessor::TreeSourceLookup;
+        using AliasResolver = BehaviorTree::BehaviorTreePrefabProcessor::AliasResolver;
+
         void SetUpEditorFixtureImpl() override
         {
             GetApplication()->RegisterComponentDescriptor(BehaviorTree::BehaviorTreeComponent::CreateDescriptor());
@@ -102,47 +106,282 @@ namespace UnitTest
             EXPECT_EQ(dependencies.begin()->second.m_assetId, treeAssetId);
             EXPECT_EQ(dependencies.begin()->second.m_loadBehavior, AZ::Data::AssetLoadBehavior::NoLoad);
         }
+
+        static void ConfigureProcessor(
+            BehaviorTree::BehaviorTreePrefabProcessor& processor,
+            AZStd::vector<AZStd::string>& lookedUpPaths,
+            TreeSourceLookup lookup,
+            AliasResolver aliasResolver = {})
+        {
+            processor.m_projectPath = "/proj";
+            processor.m_treeSourceLookup =
+                [&lookedUpPaths, lookup = AZStd::move(lookup)](const AZStd::string& path) mutable
+                -> AZStd::optional<TreeSourceAsset>
+            {
+                lookedUpPaths.push_back(path);
+                return lookup ? lookup(path) : AZStd::nullopt;
+            };
+            processor.m_aliasResolver = aliasResolver
+                ? AZStd::move(aliasResolver)
+                : AliasResolver([](const AZStd::string&) -> AZStd::optional<AZStd::string> { return AZStd::nullopt; });
+        }
+
+        static void AddSingleTreePrefab(
+            PrefabProcessorContext& context, const AZStd::string& name, const char* treeFile)
+        {
+            AZStd::vector<AZ::Entity*> entities;
+            auto* container = aznew AZ::Entity("Container");
+            const AZ::EntityId containerId = container->GetId();
+            container->CreateComponent<AzFramework::TransformComponent>();
+            AddTreeEntity(entities, containerId, "TreeEntity", treeFile);
+
+            auto prefab = CreatePrefabDocument(name, entities, container);
+            ASSERT_TRUE(prefab.has_value());
+            ASSERT_TRUE(context.AddPrefab(AZStd::move(*prefab)));
+        }
+
+        static AZStd::optional<AZStd::string> GetSpawnableTreeFile(
+            const PrefabProcessorContext& context, const AZ::Data::AssetId& spawnableAssetId)
+        {
+            for (const auto& product : context.GetProcessedObjects())
+            {
+                if (product.GetAsset().GetId() == spawnableAssetId)
+                {
+                    const auto* spawnable = azrtti_cast<const AzFramework::Spawnable*>(&product.GetAsset());
+                    if (!spawnable)
+                    {
+                        return AZStd::nullopt;
+                    }
+
+                    for (const auto& entity : spawnable->GetEntities())
+                    {
+                        if (entity)
+                        {
+                            if (const auto* component = entity->FindComponent<BehaviorTree::BehaviorTreeComponent>())
+                            {
+                                return component->GetTreeFile();
+                            }
+                        }
+                    }
+                }
+            }
+            return AZStd::nullopt;
+        }
+
+        static void ExpectSpawnableTreeFile(
+            PrefabProcessorContext& context, const AZ::Data::AssetId& spawnableAssetId, const char* expectedTreeFile)
+        {
+            AzToolsFramework::Prefab::PrefabConversionUtils::PrefabCatchmentProcessor catchment;
+            catchment.Process(context);
+            ASSERT_TRUE(context.HasCompletedSuccessfully());
+            const AZStd::optional<AZStd::string> treeFile = GetSpawnableTreeFile(context, spawnableAssetId);
+            ASSERT_TRUE(treeFile.has_value());
+            EXPECT_EQ(*treeFile, expectedTreeFile);
+        }
     };
 
-    TEST_F(BehaviorTreePrefabProcessorTests, RegistersNoLoadDependencyFromPrefabSpawnable)
+    TEST_F(BehaviorTreePrefabProcessorTests, ProjectRelativeTreeLooksUpProjectPathAndKeepsPath)
     {
         const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
         PrefabProcessorContext context(sourceUuid);
-        AZStd::vector<AZ::Entity*> entities;
-        auto* container = aznew AZ::Entity("Container");
-        const AZ::EntityId containerId = container->GetId();
-        container->CreateComponent<AzFramework::TransformComponent>();
-        AddTreeEntity(entities, containerId, "TreeEntity", "AI/Guard.json");
-
-        auto prefab = CreatePrefabDocument("TreeLevel", entities, container);
-        ASSERT_TRUE(prefab.has_value());
-        ASSERT_TRUE(context.AddPrefab(AZStd::move(*prefab)));
+        AddSingleTreePrefab(context, "TreeLevel", "AI/Guard.json");
 
         const AZ::Data::AssetId treeAssetId(AZ::Uuid::CreateRandom(), 7);
         BehaviorTree::BehaviorTreePrefabProcessor processor;
-        AZStd::string lookedUpPath;
-        processor.m_treeAssetIdLookup = [&treeAssetId, &lookedUpPath](const AZStd::string& path)
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [&treeAssetId](const AZStd::string& path)
         {
-            lookedUpPath = path;
-            return treeAssetId;
-        };
+            return path == "/proj/AI/Guard.json"
+                ? AZStd::optional<TreeSourceAsset>(TreeSourceAsset{ treeAssetId, "AI/Guard.json" })
+                : AZStd::nullopt;
+        });
         processor.Process(context);
 
-        EXPECT_EQ(lookedUpPath, "AI/Guard.json");
+        const AZStd::vector<AZStd::string> expectedPaths{ "/proj/AI/Guard.json" };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
         const AZ::Data::AssetId spawnableAssetId = GetLevelSpawnableAssetId(sourceUuid, "TreeLevel");
         ExpectSingleNoLoadDependency(context, spawnableAssetId, treeAssetId);
-
-        AzToolsFramework::Prefab::PrefabConversionUtils::PrefabCatchmentProcessor catchment;
-        catchment.Process(context);
-        bool spawnableProductFound = false;
-        for (const auto& product : context.GetProcessedObjects())
-        {
-            spawnableProductFound |= product.GetAsset().GetId() == spawnableAssetId;
-        }
-        EXPECT_TRUE(spawnableProductFound);
+        ExpectSpawnableTreeFile(context, spawnableAssetId, "AI/Guard.json");
     }
 
-    TEST_F(BehaviorTreePrefabProcessorTests, SharedTreePathRegistersOneDependency)
+    TEST_F(BehaviorTreePrefabProcessorTests, GemRelativeTreeFallsBackToScanFolderRelativeLookup)
+    {
+        const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
+        PrefabProcessorContext context(sourceUuid);
+        AddSingleTreePrefab(context, "GemTreeLevel", "AI/Guard.json");
+
+        const AZ::Data::AssetId treeAssetId(AZ::Uuid::CreateRandom(), 7);
+        BehaviorTree::BehaviorTreePrefabProcessor processor;
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [&treeAssetId](const AZStd::string& path)
+        {
+            return path == "AI/Guard.json"
+                ? AZStd::optional<TreeSourceAsset>(TreeSourceAsset{ treeAssetId, "AI/Guard.json" })
+                : AZStd::nullopt;
+        });
+        processor.Process(context);
+
+        const AZStd::vector<AZStd::string> expectedPaths{ "/proj/AI/Guard.json", "AI/Guard.json" };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
+        const AZ::Data::AssetId spawnableAssetId = GetLevelSpawnableAssetId(sourceUuid, "GemTreeLevel");
+        ExpectSingleNoLoadDependency(context, spawnableAssetId, treeAssetId);
+        ExpectSpawnableTreeFile(context, spawnableAssetId, "AI/Guard.json");
+    }
+
+    TEST_F(BehaviorTreePrefabProcessorTests, ProductsPathLooksUpSuffixWithoutRewriting)
+    {
+        const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
+        PrefabProcessorContext context(sourceUuid);
+        AddSingleTreePrefab(context, "ProductsTreeLevel", "@products@/ai/guard.json");
+
+        const AZ::Data::AssetId treeAssetId(AZ::Uuid::CreateRandom(), 7);
+        BehaviorTree::BehaviorTreePrefabProcessor processor;
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [&treeAssetId](const AZStd::string& path)
+        {
+            return path == "ai/guard.json"
+                ? AZStd::optional<TreeSourceAsset>(TreeSourceAsset{ treeAssetId, "ai/guard.json" })
+                : AZStd::nullopt;
+        });
+        processor.Process(context);
+
+        const AZStd::vector<AZStd::string> expectedPaths{ "ai/guard.json" };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
+        const AZ::Data::AssetId spawnableAssetId = GetLevelSpawnableAssetId(sourceUuid, "ProductsTreeLevel");
+        ExpectSingleNoLoadDependency(context, spawnableAssetId, treeAssetId);
+        ExpectSpawnableTreeFile(context, spawnableAssetId, "@products@/ai/guard.json");
+    }
+
+    TEST_F(BehaviorTreePrefabProcessorTests, AbsoluteTreePathIsRewrittenInSpawnable)
+    {
+        const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
+        PrefabProcessorContext context(sourceUuid);
+        constexpr const char* absoluteTreePath = "/engine/Gems/X/Assets/AI/Guard.json";
+        AddSingleTreePrefab(context, "AbsoluteTreeLevel", absoluteTreePath);
+
+        const AZ::Data::AssetId treeAssetId(AZ::Uuid::CreateRandom(), 7);
+        BehaviorTree::BehaviorTreePrefabProcessor processor;
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [&treeAssetId](const AZStd::string& path)
+        {
+            return path == "/engine/Gems/X/Assets/AI/Guard.json"
+                ? AZStd::optional<TreeSourceAsset>(TreeSourceAsset{ treeAssetId, "AI/Guard.json" })
+                : AZStd::nullopt;
+        });
+        processor.Process(context);
+
+        const AZStd::vector<AZStd::string> expectedPaths{ absoluteTreePath };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
+        const AZ::Data::AssetId spawnableAssetId = GetLevelSpawnableAssetId(sourceUuid, "AbsoluteTreeLevel");
+        ExpectSingleNoLoadDependency(context, spawnableAssetId, treeAssetId);
+        ExpectSpawnableTreeFile(context, spawnableAssetId, "AI/Guard.json");
+    }
+
+    TEST_F(BehaviorTreePrefabProcessorTests, ResolvedAliasTreePathIsRewrittenInSpawnable)
+    {
+        const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
+        PrefabProcessorContext context(sourceUuid);
+        constexpr const char* aliasedTreePath = "@engroot@/Gems/X/Assets/AI/Guard.json";
+        constexpr const char* absoluteTreePath = "/engine/Gems/X/Assets/AI/Guard.json";
+        AddSingleTreePrefab(context, "AliasedTreeLevel", aliasedTreePath);
+
+        const AZ::Data::AssetId treeAssetId(AZ::Uuid::CreateRandom(), 7);
+        BehaviorTree::BehaviorTreePrefabProcessor processor;
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        AZStd::vector<AZStd::string> resolvedAliases;
+        ConfigureProcessor(
+            processor, lookedUpPaths,
+            [&treeAssetId](const AZStd::string& path)
+            {
+                return path == absoluteTreePath
+                    ? AZStd::optional<TreeSourceAsset>(TreeSourceAsset{ treeAssetId, "AI/Guard.json" })
+                    : AZStd::nullopt;
+            },
+            [&resolvedAliases, absoluteTreePath](const AZStd::string& path) -> AZStd::optional<AZStd::string>
+            {
+                resolvedAliases.push_back(path);
+                return path == aliasedTreePath ? AZStd::optional<AZStd::string>(absoluteTreePath) : AZStd::nullopt;
+            });
+        processor.Process(context);
+
+        const AZStd::vector<AZStd::string> expectedPaths{ absoluteTreePath };
+        const AZStd::vector<AZStd::string> expectedAliases{ aliasedTreePath };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
+        EXPECT_EQ(resolvedAliases, expectedAliases);
+        const AZ::Data::AssetId spawnableAssetId = GetLevelSpawnableAssetId(sourceUuid, "AliasedTreeLevel");
+        ExpectSingleNoLoadDependency(context, spawnableAssetId, treeAssetId);
+        ExpectSpawnableTreeFile(context, spawnableAssetId, "AI/Guard.json");
+    }
+
+    TEST_F(BehaviorTreePrefabProcessorTests, WindowsAbsoluteTreePathNormalizesSeparators)
+    {
+        const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
+        PrefabProcessorContext context(sourceUuid);
+        AddSingleTreePrefab(context, "WindowsTreeLevel", "C:\\Game\\Assets\\AI\\Guard.json");
+
+        const AZ::Data::AssetId treeAssetId(AZ::Uuid::CreateRandom(), 7);
+        BehaviorTree::BehaviorTreePrefabProcessor processor;
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [&treeAssetId](const AZStd::string& path)
+        {
+            return path == "C:/Game/Assets/AI/Guard.json"
+                ? AZStd::optional<TreeSourceAsset>(TreeSourceAsset{ treeAssetId, "AI/Guard.json" })
+                : AZStd::nullopt;
+        });
+        processor.Process(context);
+
+        const AZStd::vector<AZStd::string> expectedPaths{ "C:/Game/Assets/AI/Guard.json" };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
+        const AZ::Data::AssetId spawnableAssetId = GetLevelSpawnableAssetId(sourceUuid, "WindowsTreeLevel");
+        ExpectSingleNoLoadDependency(context, spawnableAssetId, treeAssetId);
+        ExpectSpawnableTreeFile(context, spawnableAssetId, "AI/Guard.json");
+    }
+
+    TEST_F(BehaviorTreePrefabProcessorTests, AbsolutePathOutsideScanFoldersDoesNotFailProcessing)
+    {
+        const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
+        PrefabProcessorContext context(sourceUuid);
+        constexpr const char* absoluteTreePath = "/outside/Assets/AI/Missing.json";
+        AddSingleTreePrefab(context, "MissingAbsoluteTreeLevel", absoluteTreePath);
+
+        BehaviorTree::BehaviorTreePrefabProcessor processor;
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [](const AZStd::string&) -> AZStd::optional<TreeSourceAsset>
+        {
+            return AZStd::nullopt;
+        });
+        processor.Process(context);
+
+        const AZStd::vector<AZStd::string> expectedPaths{ absoluteTreePath };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
+        EXPECT_TRUE(context.GetRegisteredProductAssetDependencies().empty());
+        EXPECT_TRUE(context.HasCompletedSuccessfully());
+        ExpectSpawnableTreeFile(
+            context, GetLevelSpawnableAssetId(sourceUuid, "MissingAbsoluteTreeLevel"), absoluteTreePath);
+    }
+
+    TEST_F(BehaviorTreePrefabProcessorTests, UnresolvableAliasSkipsLookupAndDoesNotFailProcessing)
+    {
+        const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
+        PrefabProcessorContext context(sourceUuid);
+        constexpr const char* aliasedTreePath = "@unknown@/AI/Missing.json";
+        AddSingleTreePrefab(context, "MissingAliasTreeLevel", aliasedTreePath);
+
+        BehaviorTree::BehaviorTreePrefabProcessor processor;
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(
+            processor, lookedUpPaths,
+            [](const AZStd::string&) -> AZStd::optional<TreeSourceAsset> { return AZStd::nullopt; },
+            [](const AZStd::string&) -> AZStd::optional<AZStd::string> { return AZStd::nullopt; });
+        processor.Process(context);
+
+        EXPECT_TRUE(lookedUpPaths.empty());
+        EXPECT_TRUE(context.GetRegisteredProductAssetDependencies().empty());
+        EXPECT_TRUE(context.HasCompletedSuccessfully());
+        ExpectSpawnableTreeFile(context, GetLevelSpawnableAssetId(sourceUuid, "MissingAliasTreeLevel"), aliasedTreePath);
+    }
+
+    TEST_F(BehaviorTreePrefabProcessorTests, SharedTreePathRegistersOneDependencyAndLookupSequence)
     {
         const AZ::Uuid sourceUuid = AZ::Uuid::CreateRandom();
         PrefabProcessorContext context(sourceUuid);
@@ -159,15 +398,17 @@ namespace UnitTest
 
         const AZ::Data::AssetId treeAssetId(AZ::Uuid::CreateRandom(), 7);
         BehaviorTree::BehaviorTreePrefabProcessor processor;
-        size_t lookupCount = 0;
-        processor.m_treeAssetIdLookup = [&treeAssetId, &lookupCount](const AZStd::string&)
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [&treeAssetId](const AZStd::string& path)
         {
-            ++lookupCount;
-            return treeAssetId;
-        };
+            return path == "/proj/AI/Guard.json"
+                ? AZStd::optional<TreeSourceAsset>(TreeSourceAsset{ treeAssetId, "AI/Guard.json" })
+                : AZStd::nullopt;
+        });
         processor.Process(context);
 
-        EXPECT_EQ(lookupCount, 1);
+        const AZStd::vector<AZStd::string> expectedPaths{ "/proj/AI/Guard.json" };
+        EXPECT_EQ(lookedUpPaths, expectedPaths);
         ExpectSingleNoLoadDependency(context, GetLevelSpawnableAssetId(sourceUuid, "SharedTreeLevel"), treeAssetId);
     }
 
@@ -185,15 +426,14 @@ namespace UnitTest
         ASSERT_TRUE(context.AddPrefab(AZStd::move(*prefab)));
 
         BehaviorTree::BehaviorTreePrefabProcessor processor;
-        size_t lookupCount = 0;
-        processor.m_treeAssetIdLookup = [&lookupCount](const AZStd::string&)
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [](const AZStd::string&) -> AZStd::optional<TreeSourceAsset>
         {
-            ++lookupCount;
-            return AZ::Data::AssetId{};
-        };
+            return AZStd::nullopt;
+        });
         processor.Process(context);
 
-        EXPECT_EQ(lookupCount, 0);
+        EXPECT_TRUE(lookedUpPaths.empty());
         EXPECT_TRUE(context.GetRegisteredProductAssetDependencies().empty());
     }
 
@@ -211,10 +451,11 @@ namespace UnitTest
         ASSERT_TRUE(context.AddPrefab(AZStd::move(*prefab)));
 
         BehaviorTree::BehaviorTreePrefabProcessor processor;
-        processor.m_treeAssetIdLookup = [](const AZStd::string&)
+        AZStd::vector<AZStd::string> lookedUpPaths;
+        ConfigureProcessor(processor, lookedUpPaths, [](const AZStd::string&) -> AZStd::optional<TreeSourceAsset>
         {
-            return AZ::Data::AssetId{};
-        };
+            return AZStd::nullopt;
+        });
         processor.Process(context);
 
         EXPECT_TRUE(context.GetRegisteredProductAssetDependencies().empty());

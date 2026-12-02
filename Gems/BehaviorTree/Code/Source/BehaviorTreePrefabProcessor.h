@@ -10,6 +10,8 @@
 
 #include <AzCore/Asset/AssetCommon.h>
 #include <AzCore/std/functional.h>
+#include <AzCore/std/optional.h>
+#include <AzCore/std/string/string.h>
 #include <AzToolsFramework/Prefab/Spawnable/PrefabProcessor.h>
 
 namespace BehaviorTree
@@ -23,13 +25,22 @@ namespace BehaviorTree
             AzToolsFramework::Prefab::PrefabConversionUtils::PrefabProcessor);
         AZ_CLASS_ALLOCATOR(BehaviorTreePrefabProcessor, AZ::SystemAllocator);
 
-        using TreeAssetIdLookup = AZStd::function<AZ::Data::AssetId(const AZStd::string& projectRelativePath)>;
+        struct TreeSourceAsset
+        {
+            AZ::Data::AssetId m_productAssetId;
+            AZStd::string m_relativePath; // scan-folder-relative, forward slashes
+        };
+
+        using TreeSourceLookup = AZStd::function<AZStd::optional<TreeSourceAsset>(const AZStd::string& sourcePath)>;
+        using AliasResolver = AZStd::function<AZStd::optional<AZStd::string>(const AZStd::string& aliasedPath)>;
 
         BehaviorTreePrefabProcessor();
 
         static void Reflect(AZ::ReflectContext* context);
         void Process(AzToolsFramework::Prefab::PrefabConversionUtils::PrefabProcessorContext& context) override;
 
-        TreeAssetIdLookup m_treeAssetIdLookup;
+        TreeSourceLookup m_treeSourceLookup;
+        AliasResolver m_aliasResolver;
+        AZStd::string m_projectPath;
     };
 } // namespace BehaviorTree
