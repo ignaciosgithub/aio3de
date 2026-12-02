@@ -71,8 +71,15 @@ namespace AZ
             void UpdateGpuProfilerTimestampQueries(
                 const AZ::RHI::Ptr<AZ::RPI::ParentPass>& rootPass, bool profilingEnabled);
             void StartGpuProfilerCapture(AZ::u32 frameCount);
+            bool WriteCaptureText(const AZStd::string& text);
             void CaptureGpuProfilerFrame(const AZStd::vector<GpuProfilerPassData>& passes, double totalGpuMs);
-            void FinishGpuProfilerCapture(bool timingUnavailable);
+            enum class GpuProfilerCaptureFinishReason
+            {
+                Completed,
+                TimingUnavailable,
+                WriteFailed
+            };
+            void FinishGpuProfilerCapture(GpuProfilerCaptureFinishReason reason);
             void DrawGpuProfilerOverlay(const AZ::RPI::ViewportContextPtr& viewportContext);
 
             static constexpr float BaseFontSize = 0.7f;

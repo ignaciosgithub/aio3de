@@ -402,11 +402,25 @@ namespace AZ::Render
         }
 
         const AZStd::string header = GpuProfilerOverlayData::FormatCsvHeader();
-        m_captureFile.Write(header.data(), header.size());
+        if (!WriteCaptureText(header))
+        {
+            return;
+        }
         m_captureFramesRemaining = frameCount;
         m_captureTicksWithoutTimestamps = 0;
         m_captureFrameIndex = 0;
         m_captureGroupAverages.clear();
+    }
+
+    bool AtomViewportDisplayInfoSystemComponent::WriteCaptureText(const AZStd::string& text)
+    {
+        if (m_captureFile.Write(text.data(), text.size()) == text.size())
+        {
+            return true;
+        }
+
+        FinishGpuProfilerCapture(GpuProfilerCaptureFinishReason::WriteFailed);
+        return false;
     }
 
     void AtomViewportDisplayInfoSystemComponent::CaptureGpuProfilerFrame(
@@ -418,7 +432,7 @@ namespace AZ::Render
         {
             if (m_captureFrameIndex == 0 && ++m_captureTicksWithoutTimestamps >= 600)
             {
-                FinishGpuProfilerCapture(true);
+                FinishGpuProfilerCapture(GpuProfilerCaptureFinishReason::TimingUnavailable);
             }
             return;
         }
@@ -429,11 +443,17 @@ namespace AZ::Render
             if (pass.enabled && pass.gpuMs > 0.0)
             {
                 const AZStd::string row = GpuProfilerOverlayData::FormatCsvPassRow(m_captureFrameIndex, pass);
-                m_captureFile.Write(row.data(), row.size());
+                if (!WriteCaptureText(row))
+                {
+                    return;
+                }
             }
         }
         const AZStd::string totalRow = GpuProfilerOverlayData::FormatCsvTotalRow(m_captureFrameIndex, totalGpuMs);
-        m_captureFile.Write(totalRow.data(), totalRow.size());
+        if (!WriteCaptureText(totalRow))
+        {
+            return;
+        }
 
         GpuProfilerOverlayData rawFrameData;
         const GpuProfilerOverlaySnapshot rawSnapshot = rawFrameData.Update(passes, totalGpuMs);
@@ -448,20 +468,26 @@ namespace AZ::Render
         --m_captureFramesRemaining;
         if (m_captureFramesRemaining == 0)
         {
-            FinishGpuProfilerCapture(false);
+            FinishGpuProfilerCapture(GpuProfilerCaptureFinishReason::Completed);
         }
     }
 
-    void AtomViewportDisplayInfoSystemComponent::FinishGpuProfilerCapture(bool timingUnavailable)
+    void AtomViewportDisplayInfoSystemComponent::FinishGpuProfilerCapture(GpuProfilerCaptureFinishReason reason)
     {
         m_captureFile.Close();
 
-        if (timingUnavailable)
+        if (reason == GpuProfilerCaptureFinishReason::TimingUnavailable)
         {
             AZ_Warning(
                 "GpuProfilerOverlay", false,
                 "GPU timing is unavailable; capture aborted after 600 ticks with no nonzero timestamps. Partial CSV: %s",
                 m_capturePath.c_str());
+        }
+        else if (reason == GpuProfilerCaptureFinishReason::WriteFailed)
+        {
+            AZ_Warning(
+                "GpuProfilerOverlay", false,
+                "Failed to write GPU pass capture %s (disk full?); capture aborted.", m_capturePath.c_str());
         }
         else
         {
