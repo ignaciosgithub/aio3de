@@ -8,14 +8,20 @@
 #pragma once
 
 #include <AzCore/Component/Component.h>
+#include <AzCore/IO/SystemFile.h>
+#include <AzCore/std/containers/unordered_map.h>
 
 #include <CryCommon/CrySystemBus.h>
 #include <AzCore/Script/ScriptTimePoint.h>
 #include <AzFramework/Entity/EntityDebugDisplayBus.h>
 #include <AzFramework/Font/FontInterface.h>
 #include <Atom/RPI.Public/Base.h>
+#include <Atom/RPI.Public/GpuQuery/GpuPassProfiler.h>
+#include <Atom/RPI.Public/Pass/ParentPass.h>
 #include <Atom/RPI.Public/ViewportContextBus.h>
 #include <AtomLyIntegration/AtomViewportDisplayInfo/AtomViewportInfoDisplayBus.h>
+
+#include "GpuProfilerOverlayData.h"
 
 namespace AZ
 {
@@ -61,8 +67,22 @@ namespace AZ
             void DrawPassInfo();
             void DrawMemoryInfo();
             void DrawFramerate();
+            void UpdateGpuProfiler(const AZ::RPI::ViewportContextPtr& viewportContext);
+            void UpdateGpuProfilerTimestampQueries(
+                const AZ::RHI::Ptr<AZ::RPI::ParentPass>& rootPass, bool profilingEnabled);
+            void StartGpuProfilerCapture(AZ::u32 frameCount);
+            void CaptureGpuProfilerFrame(const AZStd::vector<GpuProfilerPassData>& passes, double totalGpuMs);
+            void FinishGpuProfilerCapture(bool timingUnavailable);
+            void DrawGpuProfilerOverlay(const AZ::RPI::ViewportContextPtr& viewportContext);
 
             static constexpr float BaseFontSize = 0.7f;
+
+            struct CaptureGroupAverage
+            {
+                AZStd::string name;
+                double totalGpuMs = 0.0;
+                AZ::u32 frameCount = 0;
+            };
 
             AZStd::string m_rendererDescription;
             AzFramework::TextDrawParameters m_drawParams;
@@ -71,6 +91,18 @@ namespace AZ
             AZStd::chrono::duration<double> m_fpsInterval = AZStd::chrono::seconds(1);
             AZStd::deque<AZStd::chrono::steady_clock::time_point> m_fpsHistory;
             AZStd::optional<AZStd::chrono::steady_clock::time_point> m_lastMemoryUpdate;
+            AZStd::optional<AZStd::chrono::steady_clock::time_point> m_lastGpuProfilerSnapshotUpdate;
+            AZStd::unordered_map<AZStd::string, CaptureGroupAverage> m_captureGroupAverages;
+            AZStd::string m_capturePath;
+            AZ::IO::SystemFile m_captureFile;
+            AZ::RHI::Ptr<AZ::RPI::ParentPass> m_timestampQueryRootPass;
+            AZ::RPI::GpuPassProfiler m_gpuPassProfiler;
+            GpuProfilerOverlayData m_gpuProfilerOverlayData;
+            GpuProfilerOverlaySnapshot m_displayedGpuProfilerSnapshot;
+            AZ::u32 m_captureFramesRemaining = 0;
+            AZ::u32 m_captureTicksWithoutTimestamps = 0;
+            AZ::u64 m_captureFrameIndex = 0;
+            bool m_enabledTimestampQueriesByComponent = false;
             bool m_updateRootPassQuery = true;
         };
     } // namespace Render

@@ -51,9 +51,11 @@ if(PAL_TRAIT_BUILD_TESTS_SUPPORTED)
         INCLUDE_DIRECTORIES
             PRIVATE
                 Include
+                Source
                 Tests
         BUILD_DEPENDENCIES
             PRIVATE
+                AZ::AzCore
                 AZ::AzTest
     )
     ly_add_googletest(
@@ -61,4 +63,3 @@ if(PAL_TRAIT_BUILD_TESTS_SUPPORTED)
         LABELS REQUIRES_tiaf
     )
 endif()
-

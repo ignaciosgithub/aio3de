@@ -534,6 +534,23 @@ in stops.
 UI remains at native output resolution and is drawn after upscaling. This
 feature has not been GPU-validated.
 
+### 6.10 GPU profiler overlay and CSV capture
+
+The lightweight viewport overlay is disabled by default. Set
+`r_gpuProfilerOverlay 1` for GPU/CPU frame timing and per-root-pass groups, or
+`r_gpuProfilerOverlay 2` to also show the ten slowest leaf passes. In the
+Editor, toggle **GPU Profiler Overlay** from the **Viewport Debug Information**
+menu.
+
+Set `r_gpuProfilerCaptureFrames N` to save the next N frames with nonzero GPU
+timestamps as CSV. The file is written to
+`@user@/Profiling/GpuPasses_YYYYMMDD_HHMMSS.csv`; the alias resolves to the
+current user's O3DE data directory. If timestamps are unavailable, capture
+aborts with a warning after 600 ticks.
+
+For pass details and GPU pipeline statistics, open **Home > Atom Tools > Gpu
+Profiler**.
+
 ---
 
 ## 7. Terrain: auto LOD, streaming, occlusion

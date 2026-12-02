@@ -7,15 +7,22 @@
  */
 
 #include "AtomViewportDisplayInfoSystemComponent.h"
+#include "GpuProfilerOverlayData.h"
 
 #include <AzCore/Serialization/SerializeContext.h>
 #include <AzCore/Serialization/EditContext.h>
 #include <AzCore/Serialization/EditContextConstants.inl>
 
 #include <AzCore/Console/IConsole.h>
+#include <AzCore/Debug/Trace.h>
+#include <AzCore/IO/FileIO.h>
 #include <AzCore/Interface/Interface.h>
+#include <AzCore/PlatformIncl.h>
+#include <AzCore/std/algorithm.h>
+#include <AzCore/std/sort.h>
 #include <Atom/RPI.Public/Image/ImageSystemInterface.h>
 #include <Atom/RPI.Public/Image/StreamingImagePool.h>
+#include <Atom/RPI.Public/GpuQuery/GpuPassProfiler.h>
 #include <Atom/RPI.Public/Pass/ParentPass.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
 #include <Atom/RPI.Public/ViewportContextBus.h>
@@ -28,6 +35,8 @@
 
 #include <CryCommon/ISystem.h>
 #include <CryCommon/IConsole.h>
+
+#include <ctime>
 
 namespace AZ::Render
 {
@@ -45,6 +54,13 @@ namespace AZ::Render
     );
     AZ_CVAR(float, r_fpsCalcInterval, 1.0f, nullptr, AZ::ConsoleFunctorFlags::DontReplicate,
         "The time period over which to calculate the framerate for r_displayInfo."
+    );
+
+    AZ_CVAR(int, r_gpuProfilerOverlay, 0, nullptr, AZ::ConsoleFunctorFlags::DontReplicate,
+        "GPU profiler overlay level: 0=off, 1=summary and groups, 2=also show the ten slowest leaf passes."
+    );
+    AZ_CVAR(AZ::u32, r_gpuProfilerCaptureFrames, 0, nullptr, AZ::ConsoleFunctorFlags::DontReplicate,
+        "Capture this many GPU-timed frames to @user@/Profiling as a CSV file."
     );
 
     AZ_CVAR(
@@ -103,6 +119,13 @@ namespace AZ::Render
 
     void AtomViewportDisplayInfoSystemComponent::Deactivate()
     {
+        UpdateGpuProfilerTimestampQueries({}, false);
+        if (m_captureFramesRemaining > 0)
+        {
+            m_captureFile.Close();
+            m_captureFramesRemaining = 0;
+            r_gpuProfilerCaptureFrames = 0;
+        }
         AZ::AtomBridge::AtomViewportInfoDisplayRequestBus::Handler::BusDisconnect();
         AZ::RPI::ViewportContextNotificationBus::Handler::BusDisconnect();
     }
@@ -122,20 +145,15 @@ namespace AZ::Render
 
     void AtomViewportDisplayInfoSystemComponent::OnRenderTick()
     {
-        if (!m_fontDrawInterface)
+        auto fontQueryInterface = AZ::Interface<AzFramework::FontQueryInterface>::Get();
+        if (!m_fontDrawInterface && fontQueryInterface)
         {
-            auto fontQueryInterface = AZ::Interface<AzFramework::FontQueryInterface>::Get();
-            if (!fontQueryInterface)
-            {
-                return;
-            }
             m_fontDrawInterface =
                 fontQueryInterface->GetDefaultFontDrawInterface();
         }
         AZ::RPI::ViewportContextPtr viewportContext = GetViewportContext();
 
-        if (!m_fontDrawInterface || !viewportContext || !viewportContext->GetRenderScene() ||
-            !AZ::Interface<AzFramework::FontQueryInterface>::Get())
+        if (!viewportContext || !viewportContext->GetRenderScene())
         {
             return;
         }
@@ -143,14 +161,16 @@ namespace AZ::Render
         m_fpsInterval = AZStd::chrono::seconds(static_cast<AZStd::sys_time_t>(r_fpsCalcInterval));
 
         UpdateFramerate();
+        UpdateGpuProfiler(viewportContext);
 
-        const AtomBridge::ViewportInfoDisplayState displayLevel = GetDisplayState();
-        if (displayLevel == AtomBridge::ViewportInfoDisplayState::NoInfo)
+        if (!m_fontDrawInterface || !fontQueryInterface)
         {
             return;
         }
 
-        if (m_updateRootPassQuery)
+        const AtomBridge::ViewportInfoDisplayState displayLevel = GetDisplayState();
+
+        if (displayLevel != AtomBridge::ViewportInfoDisplayState::NoInfo && m_updateRootPassQuery)
         {
             if (auto currentPipeline = viewportContext->GetCurrentPipeline())
             {
@@ -162,12 +182,8 @@ namespace AZ::Render
             }
         }
 
-        m_drawParams.m_drawViewportId = viewportContext->GetId();
-        
         auto viewportSize = viewportContext->GetViewportSize();
-        m_drawParams.m_position = AZ::Vector3(static_cast<float>(viewportSize.m_width), 0.0f, 1.0f) +
-            AZ::Vector3(r_topRightBorderPadding) * viewportContext->GetDpiScalingFactor();
-        
+        m_drawParams.m_drawViewportId = viewportContext->GetId();
         m_drawParams.m_color = AZ::Colors::White;
         m_drawParams.m_scale = AZ::Vector2(BaseFontSize);
         m_drawParams.m_hAlign = AzFramework::TextHorizontalAlignment::Right;
@@ -178,9 +194,21 @@ namespace AZ::Render
         m_drawParams.m_multiline = true;
         m_drawParams.m_lineSpacing = 0.5f;
 
-        // Calculate line spacing based on the font's actual line height
         const float lineHeight = m_fontDrawInterface->GetTextSize(m_drawParams, " ").GetY();
         m_lineSpacing = lineHeight * m_drawParams.m_lineSpacing;
+
+        if (r_gpuProfilerOverlay > 0)
+        {
+            DrawGpuProfilerOverlay(viewportContext);
+        }
+
+        if (displayLevel == AtomBridge::ViewportInfoDisplayState::NoInfo)
+        {
+            return;
+        }
+
+        m_drawParams.m_position = AZ::Vector3(static_cast<float>(viewportSize.m_width), 0.0f, 1.0f) +
+            AZ::Vector3(r_topRightBorderPadding) * viewportContext->GetDpiScalingFactor();
 
         DrawRendererInfo();
         if (displayLevel == AtomBridge::ViewportInfoDisplayState::FullInfo)
@@ -193,6 +221,299 @@ namespace AZ::Render
         }
         DrawMemoryInfo();
         DrawFramerate();
+    }
+
+    void AtomViewportDisplayInfoSystemComponent::UpdateGpuProfiler(
+        const AZ::RPI::ViewportContextPtr& viewportContext)
+    {
+        if (r_gpuProfilerCaptureFrames > AZ::u32{ 0 } && m_captureFramesRemaining == 0)
+        {
+            StartGpuProfilerCapture(r_gpuProfilerCaptureFrames);
+        }
+
+        const bool overlayEnabled = r_gpuProfilerOverlay > 0;
+        const bool captureRunning = m_captureFramesRemaining > 0;
+        if (!overlayEnabled && !captureRunning)
+        {
+            if (m_timestampQueryRootPass)
+            {
+                UpdateGpuProfilerTimestampQueries({}, false);
+            }
+            return;
+        }
+
+        AZ::RPI::RenderPipelinePtr currentPipeline = viewportContext->GetCurrentPipeline();
+        AZ::RHI::Ptr<AZ::RPI::ParentPass> rootPass =
+            currentPipeline ? currentPipeline->GetRootPass() : AZ::RHI::Ptr<AZ::RPI::ParentPass>{};
+        UpdateGpuProfilerTimestampQueries(rootPass, true);
+
+        AZStd::vector<GpuProfilerPassData> passes;
+        double totalGpuMs = 0.0;
+        if (rootPass)
+        {
+            auto database = m_gpuPassProfiler.CreatePassEntriesDatabase(rootPass);
+            auto sortedEntries = m_gpuPassProfiler.SortPassEntriesByTimestamps(database);
+            totalGpuMs = static_cast<double>(m_gpuPassProfiler.CalculateTotalGpuPassTime(sortedEntries)) / 1000000.0;
+            passes.reserve(database.size());
+
+            for (const auto& [path, entry] : database)
+            {
+                AZ_UNUSED(path);
+                int depth = 0;
+                AZStd::string parentName;
+                for (const auto* parent = entry.m_parent; parent; parent = parent->m_parent)
+                {
+                    ++depth;
+                    if (depth == 1)
+                    {
+                        parentName = parent->m_name.GetCStr();
+                    }
+                }
+
+                passes.push_back(
+                    { entry.m_path.GetCStr(), entry.m_name.GetCStr(), AZStd::move(parentName), depth, !entry.m_isParent,
+                      entry.m_enabled,
+                      static_cast<double>(entry.m_timestampResult.GetDurationInNanoseconds()) / 1000000.0 });
+            }
+        }
+
+        const GpuProfilerOverlaySnapshot currentSnapshot = m_gpuProfilerOverlayData.Update(passes, totalGpuMs);
+        const auto now = AZStd::chrono::steady_clock::now();
+        if (overlayEnabled &&
+            (!m_lastGpuProfilerSnapshotUpdate ||
+                now - m_lastGpuProfilerSnapshotUpdate.value() >= AZStd::chrono::milliseconds(250)))
+        {
+            m_displayedGpuProfilerSnapshot = currentSnapshot;
+            m_lastGpuProfilerSnapshotUpdate = now;
+        }
+
+        if (captureRunning)
+        {
+            CaptureGpuProfilerFrame(passes, totalGpuMs);
+        }
+    }
+
+    void AtomViewportDisplayInfoSystemComponent::UpdateGpuProfilerTimestampQueries(
+        const AZ::RHI::Ptr<AZ::RPI::ParentPass>& rootPass, bool profilingEnabled)
+    {
+        if (m_timestampQueryRootPass.get() != rootPass.get())
+        {
+            if (m_timestampQueryRootPass && m_enabledTimestampQueriesByComponent)
+            {
+                m_timestampQueryRootPass->SetTimestampQueryEnabled(false);
+            }
+            m_timestampQueryRootPass = {};
+            m_enabledTimestampQueriesByComponent = false;
+        }
+
+        if (profilingEnabled && rootPass)
+        {
+            if (!rootPass->IsTimestampQueryEnabled())
+            {
+                rootPass->SetTimestampQueryEnabled(true);
+                m_timestampQueryRootPass = rootPass;
+                m_enabledTimestampQueriesByComponent = true;
+            }
+        }
+        else if (m_timestampQueryRootPass && m_enabledTimestampQueriesByComponent)
+        {
+            if (m_timestampQueryRootPass->IsTimestampQueryEnabled())
+            {
+                m_timestampQueryRootPass->SetTimestampQueryEnabled(false);
+            }
+            m_timestampQueryRootPass = {};
+            m_enabledTimestampQueriesByComponent = false;
+        }
+    }
+
+    void AtomViewportDisplayInfoSystemComponent::StartGpuProfilerCapture(AZ::u32 frameCount)
+    {
+        AZ::IO::FileIOBase* fileIO = AZ::IO::FileIOBase::GetInstance();
+        const char* userPath = fileIO ? fileIO->GetAlias("@user@") : nullptr;
+        if (!userPath)
+        {
+            AZ_Warning("GpuProfilerOverlay", false, "Unable to resolve @user@; GPU pass capture was not started.");
+            r_gpuProfilerCaptureFrames = 0;
+            return;
+        }
+
+        const AZStd::string directory = AZStd::string::format("%s/Profiling", userPath);
+        if (!fileIO->CreatePath(directory.c_str()))
+        {
+            AZ_Warning(
+                "GpuProfilerOverlay", false, "Unable to create GPU pass capture directory %s.", directory.c_str());
+            r_gpuProfilerCaptureFrames = 0;
+            return;
+        }
+
+        const time_t captureTime = time(nullptr);
+        tm localTime{};
+#if defined(AZ_COMPILER_MSVC)
+        localtime_s(&localTime, &captureTime);
+#else
+        localtime_r(&captureTime, &localTime);
+#endif
+        char timestamp[32]{};
+        strftime(timestamp, sizeof(timestamp), "%Y%m%d_%H%M%S", &localTime);
+        m_capturePath = AZStd::string::format("%s/GpuPasses_%s.csv", directory.c_str(), timestamp);
+        if (!m_captureFile.Open(
+                m_capturePath.c_str(), AZ::IO::SystemFile::SF_OPEN_CREATE | AZ::IO::SystemFile::SF_OPEN_WRITE_ONLY))
+        {
+            AZ_Warning("GpuProfilerOverlay", false, "Unable to open GPU pass capture file %s.", m_capturePath.c_str());
+            r_gpuProfilerCaptureFrames = 0;
+            m_capturePath.clear();
+            return;
+        }
+
+        const AZStd::string header = GpuProfilerOverlayData::FormatCsvHeader();
+        m_captureFile.Write(header.data(), header.size());
+        m_captureFramesRemaining = frameCount;
+        m_captureTicksWithoutTimestamps = 0;
+        m_captureFrameIndex = 0;
+        m_captureGroupAverages.clear();
+    }
+
+    void AtomViewportDisplayInfoSystemComponent::CaptureGpuProfilerFrame(
+        const AZStd::vector<GpuProfilerPassData>& passes, double totalGpuMs)
+    {
+        const bool hasTimestamps = AZStd::any_of(
+            passes.begin(), passes.end(), [](const GpuProfilerPassData& pass) { return pass.gpuMs > 0.0; });
+        if (!hasTimestamps)
+        {
+            if (m_captureFrameIndex == 0 && ++m_captureTicksWithoutTimestamps >= 600)
+            {
+                FinishGpuProfilerCapture(true);
+            }
+            return;
+        }
+
+        ++m_captureFrameIndex;
+        for (const GpuProfilerPassData& pass : passes)
+        {
+            if (pass.enabled && pass.gpuMs > 0.0)
+            {
+                const AZStd::string row = GpuProfilerOverlayData::FormatCsvPassRow(m_captureFrameIndex, pass);
+                m_captureFile.Write(row.data(), row.size());
+            }
+        }
+        const AZStd::string totalRow = GpuProfilerOverlayData::FormatCsvTotalRow(m_captureFrameIndex, totalGpuMs);
+        m_captureFile.Write(totalRow.data(), totalRow.size());
+
+        GpuProfilerOverlayData rawFrameData;
+        const GpuProfilerOverlaySnapshot rawSnapshot = rawFrameData.Update(passes, totalGpuMs);
+        for (const GpuProfilerPassGroup& group : rawSnapshot.groups)
+        {
+            CaptureGroupAverage& average = m_captureGroupAverages[group.path];
+            average.name = group.name;
+            average.totalGpuMs += group.gpuMs;
+            ++average.frameCount;
+        }
+
+        --m_captureFramesRemaining;
+        if (m_captureFramesRemaining == 0)
+        {
+            FinishGpuProfilerCapture(false);
+        }
+    }
+
+    void AtomViewportDisplayInfoSystemComponent::FinishGpuProfilerCapture(bool timingUnavailable)
+    {
+        m_captureFile.Close();
+
+        if (timingUnavailable)
+        {
+            AZ_Warning(
+                "GpuProfilerOverlay", false,
+                "GPU timing is unavailable; capture aborted after 600 ticks with no nonzero timestamps. Partial CSV: %s",
+                m_capturePath.c_str());
+        }
+        else
+        {
+            AZStd::vector<AZStd::pair<AZStd::string, double>> averages;
+            averages.reserve(m_captureGroupAverages.size());
+            for (const auto& [path, group] : m_captureGroupAverages)
+            {
+                AZ_UNUSED(path);
+                if (group.frameCount > 0)
+                {
+                    averages.emplace_back(group.name, group.totalGpuMs / group.frameCount);
+                }
+            }
+            AZStd::sort(
+                averages.begin(), averages.end(),
+                [](const auto& lhs, const auto& rhs) { return lhs.second > rhs.second; });
+
+            AZStd::string summary;
+            for (const auto& [name, averageGpuMs] : averages)
+            {
+                summary += AZStd::string::format("  %s  %.2f ms\n", name.c_str(), averageGpuMs);
+            }
+            AZ_TracePrintf(
+                "GpuProfilerOverlay", "GPU pass capture saved to %s\nPer-direct-child average GPU time:\n%s",
+                m_capturePath.c_str(), summary.c_str());
+        }
+
+        r_gpuProfilerCaptureFrames = 0;
+        m_captureFramesRemaining = 0;
+        m_captureTicksWithoutTimestamps = 0;
+        m_captureFrameIndex = 0;
+        m_captureGroupAverages.clear();
+    }
+
+    void AtomViewportDisplayInfoSystemComponent::DrawGpuProfilerOverlay(
+        const AZ::RPI::ViewportContextPtr& viewportContext)
+    {
+        AzFramework::TextDrawParameters overlayParams = m_drawParams;
+        AZ::Vector3 padding(r_topRightBorderPadding);
+        padding.SetX(AZStd::abs(padding.GetX()));
+        overlayParams.m_position = padding * viewportContext->GetDpiScalingFactor();
+        overlayParams.m_hAlign = AzFramework::TextHorizontalAlignment::Left;
+
+        const float lineSpacing = m_fontDrawInterface->GetTextSize(overlayParams, " ").GetY() * overlayParams.m_lineSpacing;
+        auto drawLine = [this, &overlayParams, lineSpacing](AZStd::string_view line)
+        {
+            m_fontDrawInterface->DrawScreenAlignedText2d(overlayParams, line);
+            const float textHeight = m_fontDrawInterface->GetTextSize(overlayParams, line).GetY();
+            overlayParams.m_position.SetY(overlayParams.m_position.GetY() + textHeight + lineSpacing);
+        };
+
+        double averageFps = 0.0;
+        double averageFrameMs = 0.0;
+        if (m_fpsHistory.size() > 1)
+        {
+            const AZStd::chrono::duration<double> deltaTime = m_fpsHistory.back() - m_fpsHistory.front();
+            averageFps = AZStd::chrono::seconds(m_fpsHistory.size()) / deltaTime;
+            averageFrameMs = 1000.0 / averageFps;
+        }
+
+        if (!m_displayedGpuProfilerSnapshot.timingAvailable)
+        {
+            drawLine("GPU timing unavailable (null RHI or timestamps unsupported)");
+            drawLine(AZStd::string::format("CPU frame %.2f ms (%.0f FPS)", averageFrameMs, averageFps));
+            return;
+        }
+
+        const double busyPercent = averageFrameMs > 0.0
+            ? AZStd::min(100.0, m_displayedGpuProfilerSnapshot.totalGpuMs / averageFrameMs * 100.0)
+            : 0.0;
+        drawLine(AZStd::string::format(
+            "GPU %.2f ms | CPU frame %.2f ms (%.0f FPS) | GPU busy %.0f%%",
+            m_displayedGpuProfilerSnapshot.totalGpuMs, averageFrameMs, averageFps, busyPercent));
+
+        for (const GpuProfilerPassGroup& group : m_displayedGpuProfilerSnapshot.groups)
+        {
+            drawLine(AZStd::string::format("  %s  %.2f ms  %.0f%%", group.name.c_str(), group.gpuMs, group.percentOfTotal));
+        }
+
+        if (r_gpuProfilerOverlay >= 2)
+        {
+            drawLine("Slowest passes");
+            for (const GpuProfilerLeafPass& pass : m_displayedGpuProfilerSnapshot.slowestPasses)
+            {
+                drawLine(AZStd::string::format(
+                    "  %s (%s)  %.2f ms", pass.name.c_str(), pass.parentName.c_str(), pass.gpuMs));
+            }
+        }
     }
 
     AtomBridge::ViewportInfoDisplayState AtomViewportDisplayInfoSystemComponent::GetDisplayState() const

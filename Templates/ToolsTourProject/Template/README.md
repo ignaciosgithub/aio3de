@@ -21,6 +21,8 @@ cmake --build <project>/build/linux --config profile --target <ProjectName>.Game
 The project contains a C++ game gem (`${Name}`), a generated Tools Tour level,
 and small samples for the built-in tools. Regenerate the level from the Editor:
 
+For GPU timing and CSV capture, see the [GPU profiler overlay documentation](../../../docs/aio3de/MANUAL.md#610-gpu-profiler-overlay-and-csv-capture).
+
 ```sh
 Editor --project-path <project> --runpython Editor/Scripts/build_tools_tour_level.py
 ```

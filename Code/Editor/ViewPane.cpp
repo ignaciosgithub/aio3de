@@ -25,6 +25,7 @@
 #include <QToolBar>
 
 #include <AzCore/Interface/Interface.h>
+#include <AzCore/Console/IConsole.h>
 #include <AzCore/RTTI/BehaviorContext.h>
 
 #include <AzFramework/StringFunc/StringFunc.h>
@@ -335,6 +336,38 @@ void CLayoutViewPane::OnActionRegistrationHook()
         m_actionManagerInterface->AddActionToUpdater(
             EditorIdentifiers::ViewportDisplayInfoStateChangedUpdaterIdentifier, actionIdentifier);
     }
+    {
+        constexpr AZStd::string_view actionIdentifier = "o3de.action.viewport.info.gpuProfilerOverlay";
+        AzToolsFramework::ActionProperties actionProperties;
+        actionProperties.m_name = "GPU Profiler Overlay";
+        actionProperties.m_category = "Viewport Debug Information";
+
+        m_actionManagerInterface->RegisterCheckableAction(
+            EditorIdentifiers::MainWindowActionContextIdentifier,
+            actionIdentifier,
+            actionProperties,
+            [actionManager = m_actionManagerInterface]
+            {
+                if (AZ::IConsole* console = AZ::Interface<AZ::IConsole>::Get())
+                {
+                    int overlayLevel = 0;
+                    console->GetCvarValue("r_gpuProfilerOverlay", overlayLevel);
+                    console->PerformCommand(overlayLevel > 0 ? "r_gpuProfilerOverlay 0" : "r_gpuProfilerOverlay 1");
+                    actionManager->TriggerActionUpdater(EditorIdentifiers::ViewportDisplayInfoStateChangedUpdaterIdentifier);
+                }
+            },
+            []() -> bool
+            {
+                int overlayLevel = 0;
+                AZ::IConsole* console = AZ::Interface<AZ::IConsole>::Get();
+                return console &&
+                    console->GetCvarValue("r_gpuProfilerOverlay", overlayLevel) == AZ::GetValueResult::Success &&
+                    overlayLevel > 0;
+            });
+
+        m_actionManagerInterface->AddActionToUpdater(
+            EditorIdentifiers::ViewportDisplayInfoStateChangedUpdaterIdentifier, actionIdentifier);
+    }
 
     // Viewport Size
 
@@ -447,6 +480,9 @@ void CLayoutViewPane::OnMenuBindingHook()
         m_menuManagerInterface->AddActionToMenu(EditorIdentifiers::ViewportDebugInfoMenuIdentifier, "o3de.action.viewport.info.full", 200);
         m_menuManagerInterface->AddActionToMenu(EditorIdentifiers::ViewportDebugInfoMenuIdentifier, "o3de.action.viewport.info.compact", 300);
         m_menuManagerInterface->AddActionToMenu(EditorIdentifiers::ViewportDebugInfoMenuIdentifier, "o3de.action.viewport.info.none", 400);
+        m_menuManagerInterface->AddSeparatorToMenu(EditorIdentifiers::ViewportDebugInfoMenuIdentifier, 500);
+        m_menuManagerInterface->AddActionToMenu(
+            EditorIdentifiers::ViewportDebugInfoMenuIdentifier, "o3de.action.viewport.info.gpuProfilerOverlay", 600);
     }
 
     // Helpers
@@ -1123,4 +1159,3 @@ namespace AzToolsFramework
         }
     }
 }
-

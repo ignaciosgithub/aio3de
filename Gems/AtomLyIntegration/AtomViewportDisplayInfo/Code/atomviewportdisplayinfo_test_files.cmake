@@ -7,5 +7,7 @@
 #
 
 set(FILES
+    Source/GpuProfilerOverlayData.cpp
+    Source/Tests/GpuProfilerOverlayDataTests.cpp
     Source/Tests/test_Main.cpp
 )
