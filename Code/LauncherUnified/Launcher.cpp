@@ -515,22 +515,34 @@ namespace O3DELauncher
                 AZ::s64 remoteFilesystem{};
                 AZ::SettingsRegistryMergeUtils::PlatformGet(*settingsRegistry, remoteFilesystem,
                     AZ::SettingsRegistryMergeUtils::BootstrapSettingsRootKey, "remote_filesystem");
-                AZ::IO::FixedMaxPath assetCatalogPath;
+                AZ::IO::FixedMaxPath cacheRoot;
                 if (remoteFilesystem == 0 &&
-                    settingsRegistry->Get(assetCatalogPath.Native(), AZ::SettingsRegistryMergeUtils::FilePathKey_CacheRootFolder))
+                    settingsRegistry->Get(cacheRoot.Native(), AZ::SettingsRegistryMergeUtils::FilePathKey_CacheRootFolder))
                 {
+                    AZ::IO::FixedMaxPath assetCatalogPath(cacheRoot);
                     assetCatalogPath /= "assetcatalog.xml";
                     if (!AZ::IO::SystemFile::Exists(assetCatalogPath.c_str()))
                     {
-                        AZ_Error("Launcher", false,
-                            "Assets for this project have not been processed yet: '%s' does not exist.\n"
-                            "Run AssetProcessor (in the same folder as this launcher) with this project, "
-                            "wait until it reports 'Idle', then launch the game again.\n"
-                            "In non-release builds the launcher starts AssetProcessor automatically in the "
-                            "background - if you just saw an 'Asset Processor working...' wait, it may have "
-                            "failed; check its logs in the project's user/log folder.",
-                            assetCatalogPath.c_str());
-                        return ReturnCode::ErrAssetProccessor;
+                        bool hasPakFile = false;
+                        // Bundles carry their own DeltaCatalog.xml, which the asset catalog merges when each bundle opens.
+                        AZ::IO::SystemFile::FindFiles((cacheRoot / "*.pak").c_str(),
+                            [&hasPakFile](const char*, bool isFile)
+                            {
+                                hasPakFile = isFile;
+                                return !hasPakFile;
+                            });
+                        if (!hasPakFile)
+                        {
+                            AZ_Error("Launcher", false,
+                                "Assets for this project have not been processed yet: '%s' does not exist.\n"
+                                "Run AssetProcessor (in the same folder as this launcher) with this project, "
+                                "wait until it reports 'Idle', then launch the game again.\n"
+                                "In non-release builds the launcher starts AssetProcessor automatically in the "
+                                "background - if you just saw an 'Asset Processor working...' wait, it may have "
+                                "failed; check its logs in the project's user/log folder.",
+                                assetCatalogPath.c_str());
+                            return ReturnCode::ErrAssetProccessor;
+                        }
                     }
                 }
             }
