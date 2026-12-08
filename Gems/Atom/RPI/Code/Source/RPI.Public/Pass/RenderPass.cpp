@@ -130,6 +130,16 @@ namespace AZ
                 if (binding.m_scopeAttachmentUsage == RHI::ScopeAttachmentUsage::RenderTarget)
                 {
                     RHI::Format format = binding.GetAttachment()->m_descriptor.m_image.m_format;
+                    if (format == RHI::Format::Unknown)
+                    {
+                        AZ_Error(
+                            "RenderPass",
+                            false,
+                            "RenderPass [%s]: RenderTarget slot '%s' has an unknown format, skipping it.",
+                            GetPathName().GetCStr(),
+                            binding.m_name.GetCStr());
+                        continue;
+                    }
                     subpassLayoutBuilder.RenderTargetAttachment(
                         format,
                         binding.GetAttachment()->GetAttachmentId(),
@@ -145,6 +155,16 @@ namespace AZ
                     const auto& renderTargetBinding = m_attachmentBindings[slotIndex - 1];
                     AZ_Assert(renderTargetBinding.m_scopeAttachmentUsage == RHI::ScopeAttachmentUsage::RenderTarget,
                         "A Resolve attachment must be declared immediately after a RenderTarget attachment.");
+                    if (!renderTargetBinding.GetAttachment())
+                    {
+                        AZ_Error(
+                            "RenderPass",
+                            false,
+                            "RenderPass [%s]: Resolve slot '%s' has no RenderTarget attachment to resolve, skipping it.",
+                            GetPathName().GetCStr(),
+                            binding.m_name.GetCStr());
+                        continue;
+                    }
                     subpassLayoutBuilder.ResolveAttachment(renderTargetBinding.GetAttachment()->GetAttachmentId(), binding.GetAttachment()->GetAttachmentId());
                     continue;
                 }
