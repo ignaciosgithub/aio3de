@@ -48,11 +48,31 @@ namespace AZ
         void MSAAResolvePass::SetupFrameGraphDependencies(RHI::FrameGraphInterface frameGraph)
         {
             // Manually declare attachments since the resolve attachment is not supported by RenderPass
+            if (GetInputCount() == 0 || GetOutputCount() == 0)
+            {
+                AZ_Error(
+                    "MSAAResolvePass",
+                    false,
+                    "MSAAResolvePass [%s] has no input or output binding, skipping frame graph dependencies.",
+                    GetPathName().GetCStr());
+                return;
+            }
+
             AZ_Assert(GetInputCount() == 1, "MSAAResolvePass only supports a single Input");
             AZ_Assert(GetOutputCount() == 1, "MSAAResolvePass only supports a single Output");
 
             const AZ::RPI::PassAttachmentBinding& copySource = GetInputBinding(0);
             const AZ::RPI::PassAttachmentBinding& copyDest = GetOutputBinding(0);
+
+            if (!copySource.GetAttachment() || !copyDest.GetAttachment())
+            {
+                AZ_Error(
+                    "MSAAResolvePass",
+                    false,
+                    "MSAAResolvePass [%s] has an input or output binding without an attachment, skipping frame graph dependencies.",
+                    GetPathName().GetCStr());
+                return;
+            }
 
             frameGraph.UseColorAttachment(copySource.m_unifiedScopeDesc.GetAsImage());
 
@@ -77,7 +97,26 @@ namespace AZ
         bool MSAAResolvePass::IsEnabled() const
         {
             // check Pass base class first to see if the Pass is explicitly disabled
-            if (!Pass::IsEnabled())
+            if (!Pass::IsEnabled() || GetInputCount() == 0 || GetOutputCount() == 0)
+            {
+                return false;
+            }
+
+            const PassAttachmentBinding* inputBinding = nullptr;
+            const PassAttachmentBinding* outputBinding = nullptr;
+            for (const PassAttachmentBinding& binding : GetAttachmentBindings())
+            {
+                if (!inputBinding && binding.m_slotType == PassSlotType::Input)
+                {
+                    inputBinding = &binding;
+                }
+                if (!outputBinding && binding.m_slotType == PassSlotType::Output)
+                {
+                    outputBinding = &binding;
+                }
+            }
+
+            if (!inputBinding || !outputBinding || !inputBinding->GetAttachment() || !outputBinding->GetAttachment())
             {
                 return false;
             }
